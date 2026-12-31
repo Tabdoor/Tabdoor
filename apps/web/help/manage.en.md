@@ -1,5 +1,6 @@
 ---
 title: Desktops and teams
+seo: Manage remote desktops and share them with a team · Tabdoor
 description: Settings for each desktop, remote actions, and sharing machines with a team.
 ---
 

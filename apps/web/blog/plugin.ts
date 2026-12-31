@@ -126,7 +126,7 @@ const UI = {
     features: 'Features', speed: 'Speed', pricing: 'Pricing', help: 'Help', blog: 'Blog', login: 'Log in', signup: 'Sign up',
     langs: 'Language', sections: 'Sections', footerLinks: 'Footer links', footer: 'Open source under AGPLv3',
     terms: 'Terms', privacy: 'Privacy', refunds: 'Refunds', updated: 'Last updated',
-    blogTitle: 'Tabdoor blog', kicker: 'News and stories', h1a: 'What we’re building,', h1b: 'and how people use it.',
+    blogTitle: 'Tabdoor blog', blogSeo: 'Tabdoor blog: remote desktop for Linux servers and Windows PCs', kicker: 'News and stories', h1a: 'What we’re building,', h1b: 'and how people use it.',
     lede: 'New features, beta updates, and the real problems developers and teams solve with Tabdoor.',
     all: 'All', categories: 'Categories', rss: 'RSS feed',
     cat: { launch: 'Product news', guide: 'Guides', story: 'Use cases' },
@@ -143,7 +143,7 @@ const UI = {
     features: '功能', speed: '速度', pricing: '价格', help: '帮助', blog: '博客', login: '登录', signup: '注册',
     langs: '语言', sections: '页面导航', footerLinks: '页脚链接', footer: '以 AGPLv3 开源',
     terms: '服务条款', privacy: '隐私政策', refunds: '退款政策', updated: '最后更新',
-    blogTitle: 'Tabdoor 博客', kicker: '产品动态与使用故事', h1a: 'Tabdoor 在做什么，', h1b: '大家怎么用它。',
+    blogTitle: 'Tabdoor 博客', blogSeo: 'Tabdoor 博客：Linux 服务器和 Windows 电脑的远程桌面', kicker: '产品动态与使用故事', h1a: 'Tabdoor 在做什么，', h1b: '大家怎么用它。',
     lede: '新功能、测试版进展，以及开发者和团队拿 Tabdoor 解决问题的真实场景。',
     all: '全部', categories: '分类', rss: 'RSS 订阅',
     cat: { launch: '产品发布', guide: '指南', story: '使用场景' },
@@ -163,7 +163,7 @@ const UI = {
     features: 'Возможности', speed: 'Скорость', pricing: 'Цены', help: 'Помощь', blog: 'Блог', login: 'Войти', signup: 'Регистрация',
     langs: 'Язык', sections: 'Разделы', footerLinks: 'Ссылки внизу страницы', footer: 'Открытый код под AGPLv3',
     terms: 'Условия', privacy: 'Конфиденциальность', refunds: 'Возврат средств', updated: 'Обновлено',
-    blogTitle: 'Блог Tabdoor', kicker: 'Новости и истории', h1a: 'Что мы делаем', h1b: 'и как этим пользуются.',
+    blogTitle: 'Блог Tabdoor', blogSeo: 'Блог Tabdoor: удалённый доступ к Linux и Windows', kicker: 'Новости и истории', h1a: 'Что мы делаем', h1b: 'и как этим пользуются.',
     lede: 'Новые возможности, ход беты и реальные задачи, которые разработчики и команды решают с Tabdoor.',
     all: 'Все', categories: 'Рубрики', rss: 'RSS',
     cat: { launch: 'Новости продукта', guide: 'Руководства', story: 'Сценарии' },
@@ -459,7 +459,7 @@ function build(site: string): Map<string, string | Buffer> {
   for (const lang of LANGS) {
     const ui = UI[lang];
     const mine = posts.filter((p) => p.lang === lang);
-    out.set(`${base(lang).slice(1)}index.html`, page({ lang, path: base(lang), section: 'blog', title: ui.blogTitle, description: ui.lede, alternates: LANGS.map((l) => ({ lang: l, path: base(l) })), site, body: listing(lang, mine), type: 'website' }));
+    out.set(`${base(lang).slice(1)}index.html`, page({ lang, path: base(lang), section: 'blog', title: ui.blogSeo, description: ui.lede, alternates: LANGS.map((l) => ({ lang: l, path: base(l) })), site, body: listing(lang, mine), type: 'website' }));
 
     const link = (p: string) => (site ? site + p : p);
     const items = mine

@@ -5,6 +5,14 @@ Install an agent on the machine, open it from the dashboard or with a link, and
 get the desktop over WebRTC. The machine needs **no open ports**: the agent only
 connects outward.
 
+**[tabdoor.com](https://tabdoor.com)** ·
+[Install](https://tabdoor.com/help/install/) ·
+[Help](https://tabdoor.com/help/) ·
+[Compared with VNC and RDP](https://tabdoor.com/blog/remote-desktop-for-servers/) ·
+[Blog](https://tabdoor.com/blog/)
+
+[![A Linux server's desktop in a browser tab, with a terminal and a text editor open](apps/web/src/pages/landing-session.webp)](https://tabdoor.com)
+
 > Status: early, and in daily use. The agent runs on Linux (X11) and Windows;
 > macOS (Apple silicon) and Android are first versions. Wayland isn't supported
 > yet. There are no numbered releases so far, only a rolling `nightly` build.

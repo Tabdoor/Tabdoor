@@ -1,5 +1,6 @@
 ---
 title: Установка агента
+seo: Установка Tabdoor на Linux и Windows
 description: Linux, Windows и частные сети, а также обновление, проверка и удаление агента.
 ---
 

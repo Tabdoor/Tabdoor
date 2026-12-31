@@ -1,5 +1,6 @@
 ---
 title: Using the desktop
+seo: Remote desktop clipboard, files, sound and shortcuts · Tabdoor
 description: The toolbar, keyboard shortcuts, clipboard, files, sound, screen size, and working from a phone.
 ---
 

@@ -1,5 +1,6 @@
 ---
 title: 安装 agent
+seo: 在 Linux 或 Windows 上安装 Tabdoor
 description: 在 Linux、Windows 和内网环境里安装，以及更新、检查和卸载。
 ---
 

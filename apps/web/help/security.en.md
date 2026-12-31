@@ -1,5 +1,6 @@
 ---
 title: Security and access
+seo: Remote desktop security and access · Tabdoor
 description: How connections are protected, who can get in, and what to do when a link leaks.
 ---
 
