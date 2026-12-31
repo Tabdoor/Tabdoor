@@ -27,7 +27,7 @@ export function alternateLinks(pages: { lang: Lang; path: string }[], site: stri
 }
 
 /** The picture for link previews: public/og/<scene>.png, drawn by blog/og.ts. Needs a full address, so only with a site. */
-export const SOCIAL = ['launch', 'vps', 'compare', 'team', 'agent', 'speed', 'pricing', 'help'] as const satisfies Scene[];
+export const SOCIAL = ['launch', 'vps', 'compare', 'team', 'agent', 'speed', 'gateway', 'pricing', 'help'] as const satisfies Scene[];
 export const socialImage = (scene: (typeof SOCIAL)[number], site: string) =>
   site
     ? [`<meta property="og:image" content="${site}/og/${scene}.png">`, '<meta property="og:image:width" content="1200">', '<meta property="og:image:height" content="630">', '<meta name="twitter:card" content="summary_large_image">']
