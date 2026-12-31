@@ -22,6 +22,10 @@ spec:
         - name: web
           image: tabdoor-web
           ports: [{ name: http, containerPort: 8080 }]
+          # On a rollout, keep serving until the proxy has stopped sending
+          # requests here; without it some of them end in a 504.
+          lifecycle:
+            preStop: { exec: { command: ["sleep", "5"] } }
           readinessProbe:
             httpGet: { path: /, port: http }
             periodSeconds: 10
