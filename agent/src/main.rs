@@ -1,4 +1,4 @@
-//! rdesk-agent: runs on the user's machine and serves its desktop to browsers
+//! tabdoor-agent: runs on the user's machine and serves its desktop to browsers
 //! over WebRTC. It only makes outbound connections (to the signaling server,
 //! and WebRTC/TURN), so the machine needs no open ports. OS-specific parts
 //! live behind `platform::Desktop` (Linux/X11 and Windows today).
@@ -9,8 +9,10 @@
 mod actions;
 mod auth;
 mod clipboard;
+mod collab;
 mod config;
 mod cursor;
+mod desktop_session;
 mod display;
 mod files;
 mod hwenc;
@@ -21,8 +23,10 @@ mod machine;
 mod media;
 mod platform;
 mod rate;
+mod status;
 mod tls;
 mod tray;
+mod turns;
 mod update;
 
 use anyhow::{Context, Result};
@@ -41,9 +45,9 @@ use config::Config;
 use media::{Encoder, IceServer, Links, MediaOpts, Peer};
 
 #[derive(Parser)]
-#[command(name = "rdesk-agent", version, about = "Stream this machine's desktop to your browser")]
+#[command(name = "tabdoor-agent", version, about = "Stream this machine's desktop to your browser")]
 struct Cli {
-    /// Environment profile; each has its own config ($XDG_CONFIG_HOME/rdesk/<profile>.json)
+    /// Environment profile; each has its own config ($XDG_CONFIG_HOME/tabdoor/<profile>.json)
     /// and default service. Debug builds default to "dev", release builds to "prod".
     #[arg(long, global = true, env = "RDESK_PROFILE", default_value = DEFAULT_PROFILE)]
     profile: String,
@@ -61,7 +65,7 @@ struct Cli {
 enum Cmd {
     /// Create a device id and key, and print the connect link.
     Init {
-        /// Signaling server base URL, e.g. wss://rdesk.example.com
+        /// Signaling server base URL, e.g. wss://tabdoor.example.com
         /// (default: the profile's service; see `default_signal_url`).
         #[arg(long)]
         signal_url: Option<String>,
@@ -97,6 +101,17 @@ enum Cmd {
         #[arg(long, conflicts_with = "file")]
         none: bool,
     },
+    /// Show how the agent on this machine is doing: online or not and why,
+    /// who is connected, and how to restart or uninstall it. Exits with 0
+    /// only if it's online.
+    Status {
+        /// Linux, with sudo: whose agent (default: the installed one).
+        #[arg(long)]
+        user: Option<String>,
+        /// For scripts.
+        #[arg(long)]
+        json: bool,
+    },
     /// Print the connect link.
     Link,
     /// Generate a new key (old links stop working).
@@ -105,14 +120,20 @@ enum Cmd {
     /// systemd, run with sudo; Windows: a logon task), create the device id
     /// and key, and print the connect link.
     Install(install::Opts),
-    /// Remove the service (the device id and key are kept).
+    /// Remove the agent from this machine. The device id and key are kept, so
+    /// installing again brings the same desktop back; --purge deletes them.
     Uninstall {
-        /// Linux: the user it was installed for (default: the one running sudo).
+        /// Linux: the user it was installed for (default: the one running
+        /// sudo, or the only one it's installed for).
         #[arg(long)]
         user: Option<String>,
+        /// Also delete the device id, key and account link: old connect links
+        /// never work again.
+        #[arg(long)]
+        purge: bool,
     },
     /// Windows: install the Virtual Display Driver from this package, or remove
-    /// it if rdesk installed it (the "virtual display" setting does this itself).
+    /// it if Tabdoor installed it (the "virtual display" setting does this itself).
     #[command(hide = true)]
     VirtualDisplay {
         #[arg(value_parser = ["install", "remove"])]
@@ -154,6 +175,13 @@ enum Cmd {
         /// desktop switches by exiting; the service restarts it).
         #[arg(long, hide = true)]
         session_child: bool,
+        /// Linux: start the desktop session with this shell command when a
+        /// browser connects and none runs (a dummy display with no login
+        /// screen). Logging out ends it and disconnects the browser; the next
+        /// connection starts a new one. The command must run as long as the
+        /// session (startxfce4, or `systemctl --user start --wait …`).
+        #[arg(long)]
+        session_cmd: Option<String>,
     },
     /// Show a tray icon for the agent on this machine: whether it's online,
     /// who's connected, and to stop sharing. Installs start it at login.
@@ -169,7 +197,7 @@ enum Cmd {
         out: PathBuf,
     },
     /// Release tooling: write <platform>.json and its .sig for a build of this
-    /// very binary, signed with the key in $RDESK_UPDATE_KEY.
+    /// very binary, signed with the key in $TABDOOR_UPDATE_KEY.
     #[command(hide = true)]
     ReleaseManifest {
         #[arg(long)]
@@ -184,7 +212,7 @@ enum Cmd {
 const DEFAULT_PROFILE: &str = if cfg!(debug_assertions) { "dev" } else { "prod" };
 
 /// Production service URL, baked in at build time so end users never type it:
-///   RDESK_PROD_SIGNAL_URL=wss://rdesk.example.com cargo build --release
+///   RDESK_PROD_SIGNAL_URL=wss://tabdoor.example.com cargo build --release
 const PROD_SIGNAL_URL: Option<&str> = option_env!("RDESK_PROD_SIGNAL_URL");
 
 fn default_signal_url(profile: &str) -> Result<String> {
@@ -275,9 +303,9 @@ const CAPTURE_RETRY_WINDOW: Duration = Duration::from_secs(180);
 /// Internal control messages from GStreamer/data-channel threads to the main loop.
 pub enum Ctl {
     EndSession { sid: String, reason: String },
-    /// The capture element failed; the session ends, and if it keeps failing
-    /// the agent restarts (see `Agent::capture_failed`).
-    CaptureFailed { sid: String },
+    /// The shared stream failed: every session ends. If capture failed and
+    /// keeps failing, the agent restarts (see `Agent::stream_failed`).
+    StreamFailed { capture: bool, reason: &'static str },
     /// The screen was resized where only a new agent process captures the
     /// new size (`Desktop::restarts_after_resize`): end the session, restart.
     RestartAfterResize { sid: String },
@@ -286,6 +314,8 @@ pub enum Ctl {
     Fitted { sid: String, restart: bool },
     /// A while after the last session ended: see `Agent::recycle_when_idle`.
     Recycle,
+    /// The desktop session (`--session-cmd`) ended: end viewing with this reason.
+    DesktopEnded { reason: &'static str },
 }
 
 fn main() -> Result<()> {
@@ -299,6 +329,8 @@ fn main() -> Result<()> {
             let file = std::fs::OpenOptions::new().create(true).append(true).open(path).with_context(|| format!("open log file {}", path.display()))?;
             tracing_subscriber::fmt().with_env_filter(filter).with_ansi(false).with_writer(Mutex::new(file)).init();
         }
+        // Its output is read by people and scripts; warnings go beside it.
+        None if matches!(cli.cmd, Cmd::Status { .. }) => tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).init(),
         None => tracing_subscriber::fmt().with_env_filter(filter).init(),
     }
     let path = match cli.config {
@@ -344,11 +376,12 @@ fn main() -> Result<()> {
             match (cfg.link_only, cfg.account.is_some()) {
                 (true, _) => println!("Link only: only the connect link works; the dashboard shows status but can't connect. Restart the agent."),
                 (false, true) => println!("Members of the account can connect from the dashboard (the link works too). Restart the agent."),
-                (false, false) => println!("Saved. This desktop isn't in an account yet (`rdesk-agent enroll <token>`), so only the link works."),
+                (false, false) => println!("Saved. This desktop isn't in an account yet (`tabdoor-agent enroll <token>`), so only the link works."),
             }
         }
         Cmd::Install(o) => install::install(o)?,
-        Cmd::Uninstall { user } => install::uninstall(user)?,
+        Cmd::Uninstall { user, purge } => install::uninstall(user, purge)?,
+        Cmd::Status { user, json } => status::run(&cli.profile, &path, user, json)?,
         Cmd::VirtualDisplay { action } => {
             #[cfg(windows)]
             platform::windows::virtual_display_driver(action == "install")?;
@@ -366,6 +399,9 @@ fn main() -> Result<()> {
                 .collect();
             let encoders: Vec<&str> = ["x264enc", "openh264enc"].into_iter().filter(|e| gst::ElementFactory::find(e).is_some()).collect();
             println!("H.264 encoders: {}", if encoders.is_empty() { "none".to_string() } else { encoders.join(", ") });
+            for line in hwenc::report() {
+                println!("  {line}");
+            }
             println!("hardware H.264 encoder: {}", hwenc::pick().map_or("none that works", |h| h.element));
             if !missing.is_empty() || encoders.is_empty() {
                 anyhow::bail!("missing GStreamer elements: {}", missing.join(" "));
@@ -407,8 +443,8 @@ fn main() -> Result<()> {
             println!("{public}");
         }
         Cmd::ReleaseManifest { file, platform, out_dir } => {
-            let key = std::env::var("RDESK_UPDATE_KEY").context("set RDESK_UPDATE_KEY to the release signing key")?;
-            let key = auth::unb64(key.trim()).context("RDESK_UPDATE_KEY isn't base64url")?;
+            let key = std::env::var("TABDOOR_UPDATE_KEY").context("set TABDOOR_UPDATE_KEY to the release signing key")?;
+            let key = auth::unb64(key.trim()).context("TABDOOR_UPDATE_KEY isn't base64url")?;
             let m = update::manifest_for(&file, &platform)?;
             let body = serde_json::to_vec_pretty(&m)?;
             let sig = update::sign(&body, &key)?;
@@ -419,8 +455,8 @@ fn main() -> Result<()> {
             std::fs::write(out_dir.join(format!("{platform}.json.sig")), &sig)?;
             println!("{platform}: version {} build {} ({}), {} bytes", m.version, m.build, m.commit, m.size);
         }
-        Cmd::Run { display, encoder, fps, bitrate_kbps, fast_fps, fast_bitrate_kbps, no_resize, no_console, session_child } => {
-            // Linux: a newer build may be waiting in ~/.local/share/rdesk/updates.
+        Cmd::Run { display, encoder, fps, bitrate_kbps, fast_fps, fast_bitrate_kbps, no_resize, no_console, session_child, session_cmd } => {
+            // Linux: a newer build may be waiting in ~/.local/share/tabdoor/updates.
             #[cfg(unix)]
             update::forward_to_staged();
             #[cfg(windows)]
@@ -443,6 +479,7 @@ fn main() -> Result<()> {
                 std::env::set_var("DISPLAY", d);
             }
             let cfg = Config::load(&path)?;
+            let display_name = display.clone().unwrap_or_else(|| ":0".into());
             let opts = MediaOpts {
                 desktop: platform::open(display)?,
                 encoder,
@@ -452,13 +489,13 @@ fn main() -> Result<()> {
                 fast_bitrate_kbps: fast_bitrate_kbps.clamp(300, MAX_FAST_KBPS),
                 allow_resize: !no_resize,
             };
-            tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(cfg, path, opts, &cli.profile))?;
+            tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(run(cfg, path, opts, &cli.profile, session_cmd.map(|c| (c, display_name))))?;
         }
     }
     Ok(())
 }
 
-async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str) -> Result<()> {
+async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str, session_cmd: Option<(String, String)>) -> Result<()> {
     gst::init()?;
     match opts.desktop.screen_size() {
         Ok((w, h)) => tracing::info!("sharing {} at {w}x{h}", opts.desktop.describe()),
@@ -467,12 +504,11 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str)
 
     let key = Arc::new(cfg.key_bytes()?);
     let gates = Arc::new(media::Gates::new(opts.allow_resize));
-    let input = opts.desktop.spawn_input()?;
-    let active_dc: Arc<Mutex<Option<gst_webrtc::WebRTCDataChannel>>> = Arc::default();
-    let active_file_dc: Arc<Mutex<Option<gst_webrtc::WebRTCDataChannel>>> = Arc::default();
+    let room: Arc<collab::Room> = Arc::new(collab::Room::new(opts.desktop.spawn_input()?));
+    let stream: Arc<Mutex<std::sync::Weak<media::Stream>>> = Arc::default();
+    // What's copied on the remote goes to whoever controls it.
     let clip = {
-        let active_dc = active_dc.clone();
-        let active_file_dc = active_file_dc.clone();
+        let room = room.clone();
         let gates = gates.clone();
         clipboard::spawn(opts.desktop.clone(), move |data| {
             let allowed = match data {
@@ -482,13 +518,12 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str)
             if !allowed {
                 return;
             }
+            let Some(chans) = room.holder_chans() else { return };
             if let clipboard::ClipData::Files(paths) = data {
-                if let Some(dc) = active_file_dc.lock().unwrap().as_ref() {
-                    files::offer(dc, paths);
-                }
+                files::offer(&chans.file, paths);
                 return;
             }
-            let Some(dc) = active_dc.lock().unwrap().clone() else { return };
+            let dc = chans.input;
             match data {
                 clipboard::ClipData::Text(text) => {
                     dc.send_string(Some(&json!({ "t": "clip", "text": text }).to_string()));
@@ -503,16 +538,12 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str)
     };
 
     let cursor = {
-        let active_dc = active_dc.clone();
-        cursor::spawn(opts.desktop.clone(), move |msg| {
-            if let Some(dc) = active_dc.lock().unwrap().as_ref() {
-                dc.send_string(Some(msg));
-            }
-        })
+        let room = room.clone();
+        cursor::spawn(opts.desktop.clone(), move |msg| room.broadcast(msg))
     };
 
     tracing::info!(
-        "rdesk-agent {} (build {}, {}); device {}; signaling {}",
+        "tabdoor-agent {} (build {}, {}); device {}; signaling {}",
         update::VERSION,
         update::build(),
         update::commit(),
@@ -525,7 +556,18 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str)
     // they wait here while the agent is reconnecting.
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Value>();
     let shared = Arc::new(Shared::default());
-    spawn_previews(opts.desktop.clone(), shared.clone(), out_tx.clone());
+    let (ws_tx, mut ws_rx) = mpsc::unbounded_channel();
+    let (ctl_tx, mut ctl_rx) = mpsc::unbounded_channel();
+    let desktop_session = match session_cmd {
+        Some((cmd, display)) => {
+            let ctl = ctl_tx.clone();
+            Some(desktop_session::DesktopSession::new(cmd, &display, move |reason| {
+                let _ = ctl.send(Ctl::DesktopEnded { reason });
+            })?)
+        }
+        None => None,
+    };
+    spawn_previews(opts.desktop.clone(), shared.clone(), out_tx.clone(), desktop_session.clone());
     spawn_updater(cfg.clone(), upd_tx, upd.now.clone(), upd.auto.clone());
     // A staged build that has run this long isn't crash-looping (update.rs).
     tokio::spawn(async {
@@ -550,14 +592,12 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str)
     // connection to the server: a connected session is peer to peer, and
     // carries on while the agent reconnects (a server restart, a dropped link).
     let mut sessions: HashMap<String, Session> = HashMap::new();
-    let (ws_tx, mut ws_rx) = mpsc::unbounded_channel();
-    let (ctl_tx, mut ctl_rx) = mpsc::unbounded_channel();
     loop {
         if cfg.paused {
             tray.set(|s| {
                 s.state = ipc::State::Paused;
                 s.error = None;
-                s.viewer = None;
+                s.set_viewers(vec![]);
             });
             tracing::info!("sharing is paused (from the tray icon); not connecting until it resumes");
             loop {
@@ -580,7 +620,17 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str)
         // Whatever was queued for the old connection (ICE for sessions long
         // set up) means nothing to the new one.
         while ws_rx.try_recv().is_ok() {}
-        let links = Links { key: key.clone(), ws: ws_tx.clone(), ctl: ctl_tx.clone(), input: input.clone(), clip: clip.clone(), active_dc: active_dc.clone(), active_file_dc: active_file_dc.clone(), cursor: cursor.clone(), gates: gates.clone() };
+        let links = Links {
+            key: key.clone(),
+            ws: ws_tx.clone(),
+            ctl: ctl_tx.clone(),
+            clip: clip.clone(),
+            room: room.clone(),
+            cursor: cursor.clone(),
+            gates: gates.clone(),
+            ca_cert: cfg.ca_cert.clone(),
+            stream: stream.clone(),
+        };
         let mut agent = Agent {
             opts: current_opts.clone(),
             base_opts: &opts,
@@ -594,6 +644,7 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str)
             shared: shared.clone(),
             out: out_tx.clone(),
             tray: tray.clone(),
+            desktop_session: desktop_session.clone(),
         };
         let result = connection(&mut agent, &mut ws_rx, &mut ctl_rx, &mut upd_rx, &mut out_rx, &mut tray_rx).await;
         current_opts = agent.opts.clone();
@@ -631,24 +682,39 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str)
                 // A session carrying on without the server ended (the browser
                 // left, the link broke): clean up now, not at the next connect.
                 Some(c) = ctl_rx.recv() => {
+                    // Logged out: no session carries on (the browser can't be
+                    // told why without the server; it shows "Reconnecting…").
+                    if let Ctl::DesktopEnded { .. } = c {
+                        if !sessions.is_empty() {
+                            sessions.clear();
+                            room.clear();
+                            shared.viewer_left();
+                            tray.set(|s| s.set_viewers(vec![]));
+                            tracing::info!("desktop session ended; sessions ended");
+                        }
+                        continue;
+                    }
                     // An idle recycle only with no session carrying on peer to peer.
                     let restart = matches!(c, Ctl::RestartAfterResize { .. } | Ctl::Fitted { restart: true, .. })
                         || (matches!(c, Ctl::Recycle) && sessions.is_empty());
-                    let sid = match c {
-                        Ctl::EndSession { sid, .. } | Ctl::CaptureFailed { sid } | Ctl::RestartAfterResize { sid } | Ctl::Fitted { sid, .. } => sid,
-                        Ctl::Recycle => String::new(),
+                    let sids = match c {
+                        Ctl::EndSession { sid, .. } | Ctl::RestartAfterResize { sid } | Ctl::Fitted { sid, .. } => vec![sid],
+                        Ctl::StreamFailed { .. } => sessions.keys().cloned().collect(),
+                        Ctl::Recycle | Ctl::DesktopEnded { .. } => Vec::new(),
                     };
                     if restart {
-                        tracing::info!("[{sid}] screen resized; restarting the agent so capture follows");
+                        tracing::info!("screen resized; restarting the agent so capture follows");
                         std::process::exit(update::EXIT_RESTART);
                     }
-                    if sessions.remove(&sid).is_some() {
-                        *active_dc.lock().unwrap() = None;
-                        *active_file_dc.lock().unwrap() = None;
-                        let _ = input.send(input::InputEvent::Reset);
-                        shared.viewing.store(false, Relaxed);
-                        tray.set(|s| s.viewer = None);
-                        tracing::info!("[{sid}] session ended");
+                    for sid in sids {
+                        if sessions.remove(&sid).is_some() {
+                            room.leave(&sid);
+                            tracing::info!("[{sid}] session ended");
+                        }
+                    }
+                    if sessions.is_empty() {
+                        shared.viewer_left();
+                        tray.set(|s| s.set_viewers(vec![]));
                     }
                 },
                 Some(c) = tray_rx.recv() => if c == ipc::Command::Pause {
@@ -687,6 +753,9 @@ async fn connection(
     if let Some(token) = agent.cfg.enroll_token.clone() {
         agent.send(json!({ "type": "enroll", "token": token }));
     }
+    // The last session may have ended while the server was away, where nothing
+    // switched to a staged build.
+    agent.restart_if_ready();
     let mut keepalive = tokio::time::interval(Duration::from_secs(25));
     // Memory, disk and uptime change; report them now and then.
     let mut system = tokio::time::interval(Duration::from_secs(300));
@@ -731,22 +800,45 @@ async fn connection(
 struct Shared {
     /// The "thumbnails" setting: send a screen preview every minute.
     previews: AtomicBool,
-    /// A browser is streaming (no previews then: capture is busy).
+    /// A browser is streaming (no previews then where capture is busy:
+    /// `Desktop::previews_while_streaming`).
     viewing: AtomicBool,
-    /// Take a preview now (the setting was just turned on).
+    /// Take a preview now (the setting was just turned on, a viewer left).
     preview_now: tokio::sync::Notify,
 }
 
-/// Every minute while previews are on and nobody is viewing: capture a small
-/// PNG of the screen for the dashboard.
-fn spawn_previews(desktop: Arc<dyn platform::Desktop>, shared: Arc<Shared>, out: mpsc::UnboundedSender<Value>) {
+impl Shared {
+    /// The viewer left: a fresh preview for the dashboard, once the stream's
+    /// capture has let go of the screen.
+    fn viewer_left(self: &Arc<Self>) {
+        self.viewing.store(false, Relaxed);
+        let me = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            if !me.viewing.load(Relaxed) {
+                me.preview_now.notify_one();
+            }
+        });
+    }
+}
+
+/// Every minute while previews are on (and nobody is viewing, where capture
+/// can't run twice): capture a small PNG of the screen for the dashboard.
+fn spawn_previews(
+    desktop: Arc<dyn platform::Desktop>,
+    shared: Arc<Shared>,
+    out: mpsc::UnboundedSender<Value>,
+    session: Option<Arc<desktop_session::DesktopSession>>,
+) {
     tokio::spawn(async move {
         loop {
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(60)) => {}
                 _ = shared.preview_now.notified() => {}
             }
-            if !shared.previews.load(Relaxed) || shared.viewing.load(Relaxed) {
+            // Signed out: an empty screen; the dashboard says so instead.
+            let busy = shared.viewing.load(Relaxed) && !desktop.previews_while_streaming();
+            if !shared.previews.load(Relaxed) || busy || session.as_ref().is_some_and(|s| !s.running()) {
                 continue;
             }
             let desktop = desktop.clone();
@@ -782,8 +874,10 @@ impl Updates {
     }
 }
 
-/// Checks for updates 2 minutes after start, then every 6-7 hours (if the
-/// setting allows), and whenever asked.
+/// Checks for updates 2 minutes after start, then every 30-45 minutes (if the
+/// setting allows), and whenever asked. A check with nothing new fetches only
+/// the small manifest and its signature. (On Windows the agent also starts
+/// afresh after most sessions, so there it checks soon after each one.)
 fn spawn_updater(
     cfg: Config,
     tx: mpsc::UnboundedSender<Result<update::Outcome, String>>,
@@ -798,7 +892,7 @@ fn spawn_updater(
                 _ = now.notified() => true,
             };
             if !asked {
-                wait = Duration::from_secs(6 * 3600 + rand::random::<u64>() % 3600);
+                wait = Duration::from_secs(30 * 60 + rand::random::<u64>() % (15 * 60));
                 if update::build() == 0 || !auto.load(Relaxed) {
                     continue;
                 }
@@ -854,8 +948,11 @@ struct Session {
     state: State,
     /// The handshake key: the device key, or the session key of a server pass.
     key: Arc<Vec<u8>>,
-    /// Who it is, for the tray icon: the account member, or "link".
+    /// Who it is, for the tray icon and the other browsers: the account
+    /// member, or "link".
     who: String,
+    /// For the tray icon, once streaming.
+    viewer: ipc::Viewer,
 }
 
 struct Agent<'a> {
@@ -874,6 +971,8 @@ struct Agent<'a> {
     /// For answers sent from background tasks.
     out: mpsc::UnboundedSender<Value>,
     tray: ipc::Publisher,
+    /// Started on demand (`--session-cmd`).
+    desktop_session: Option<Arc<desktop_session::DesktopSession>>,
 }
 
 impl Agent<'_> {
@@ -886,18 +985,25 @@ impl Agent<'_> {
         self.drop_session(sid);
     }
 
+    /// Sessions streaming now.
+    fn active(&self) -> impl Iterator<Item = (&String, &Session)> {
+        self.sessions.iter().filter(|(_, s)| matches!(s.state, State::Active(_)))
+    }
+
     fn drop_session(&mut self, sid: &str) {
         if let Some(s) = self.sessions.remove(sid) {
             if matches!(s.state, State::Active(_)) {
-                *self.links.active_dc.lock().unwrap() = None;
-                *self.links.active_file_dc.lock().unwrap() = None;
-                let _ = self.links.input.send(input::InputEvent::Reset);
+                // Its pressed keys are released if it had control.
+                self.links.room.leave(sid);
+                drop(s); // its peer leaves the stream (the last one stops it)
                 tracing::info!("[{sid}] session ended");
-                self.send(json!({ "type": "status", "active": false }));
-                self.shared.viewing.store(false, Relaxed);
-                self.tray.set(|s| s.viewer = None);
-                self.restart_if_ready();
-                self.recycle_when_idle(true);
+                self.publish_viewers();
+                if self.active().next().is_none() {
+                    self.send(json!({ "type": "status", "active": false }));
+                    self.shared.viewer_left();
+                    self.restart_if_ready();
+                    self.recycle_when_idle(true);
+                }
             }
         }
     }
@@ -940,9 +1046,12 @@ impl Agent<'_> {
                 (None, None) => json!({}),
             },
             "screen": screen,
+            "notice": platform::screen_notice(),
             "access": self.cfg.access(),
             "actions": actions::available(),
             "system": machine::snapshot(),
+            // No desktop session (--session-cmd): one starts on connecting.
+            "signedOut": self.desktop_session.as_ref().map(|s| !s.running()),
         }}));
     }
 
@@ -1078,6 +1187,11 @@ impl Agent<'_> {
         }
     }
 
+    fn publish_viewers(&self) {
+        let viewers = self.active().map(|(_, s)| s.viewer.clone()).collect();
+        self.tray.set(|s| s.set_viewers(viewers));
+    }
+
     fn end_all(&mut self) {
         let sids: Vec<String> = self.sessions.keys().cloned().collect();
         for sid in sids {
@@ -1094,15 +1208,19 @@ impl Agent<'_> {
         let links = Links { key, ..self.links.clone() };
         match Peer::start(&sid, &self.opts, &ice, &links) {
             Ok(peer) => {
-                tracing::info!("[{sid}] authenticated; streaming");
+                let first = self.active().next().is_none();
                 let sess = self.sessions.get_mut(&sid).unwrap();
+                tracing::info!("[{sid}] authenticated; streaming to {}", sess.who);
+                self.links.room.join(&sid, &sess.who, peer.chans.clone());
                 sess.state = State::Active(peer);
-                let viewer = ipc::Viewer {
+                sess.viewer = ipc::Viewer {
                     who: sess.who.clone(),
                     since: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
                 };
-                self.tray.set(|s| s.viewer = Some(viewer));
-                self.send(json!({ "type": "status", "active": true }));
+                self.publish_viewers();
+                if first {
+                    self.send(json!({ "type": "status", "active": true }));
+                }
                 self.shared.viewing.store(true, Relaxed);
             }
             Err(e) => {
@@ -1119,20 +1237,25 @@ impl Agent<'_> {
                     self.bye(&sid, &reason);
                 }
             }
-            Ctl::CaptureFailed { sid } => self.capture_failed(&sid),
+            Ctl::StreamFailed { capture, reason } => self.stream_failed(capture, reason),
             Ctl::Fitted { sid, restart: false } => {
                 if matches!(self.sessions.get(&sid), Some(Session { state: State::Fitting, .. })) {
                     self.start_stream(&sid);
                 }
             }
             Ctl::Recycle => self.recycle_when_idle(false),
+            Ctl::DesktopEnded { reason } => {
+                self.end_viewing(reason);
+                self.report_status();
+            }
             Ctl::Fitted { sid, restart: true } | Ctl::RestartAfterResize { sid } => {
-                // The browser reconnects at once on "resize", and keeps
+                // The browsers reconnect at once on "resize", and keep
                 // retrying while the new process signs in. Restart even if
                 // the session is gone (capture often breaks first, which ends
                 // it): until then, new sessions are held off.
-                if self.sessions.contains_key(&sid) {
-                    self.bye(&sid, "resize");
+                let sids: Vec<String> = self.sessions.keys().cloned().collect();
+                for s in sids {
+                    self.bye(&s, "resize");
                 }
                 tracing::info!("[{sid}] screen resized; restarting the agent so capture follows");
                 tokio::spawn(async {
@@ -1144,18 +1267,22 @@ impl Agent<'_> {
         }
     }
 
-    /// Capture failing once ends that session; failing again soon after means
-    /// this process can't capture any more, so a supervised agent restarts.
-    fn capture_failed(&mut self, sid: &str) {
-        if !self.sessions.contains_key(sid) {
+    /// The shared stream failed: every session ends (the browsers reconnect
+    /// to a new one). Capture failing again soon after means this process
+    /// can't capture any more, so a supervised agent restarts.
+    fn stream_failed(&mut self, capture: bool, reason: &str) {
+        let sids: Vec<String> = self.active().map(|(k, _)| k.clone()).collect();
+        if sids.is_empty() {
             return;
         }
-        if media::RESIZING.load(std::sync::atomic::Ordering::Relaxed) {
-            // Expected while the screen changes; the agent restarts after.
-            self.bye(sid, "resize");
+        // Expected while the screen changes; the agent restarts after.
+        let resizing = capture && media::RESIZING.load(Relaxed);
+        for sid in &sids {
+            self.bye(sid, if resizing { "resize" } else { reason });
+        }
+        if !capture || resizing {
             return;
         }
-        self.bye(sid, "stream error");
         let again = self.capture_failed_at.is_some_and(|t| t.elapsed() < CAPTURE_RETRY_WINDOW);
         *self.capture_failed_at = Some(std::time::Instant::now());
         if !again {
@@ -1222,7 +1349,7 @@ impl Agent<'_> {
             }
             "error" if s("code") == "taken" => tracing::error!(
                 "the signaling server says another agent owns this device id; \
-                 if this config was copied from another machine, run `rdesk-agent init --force` for a new id"
+                 if this config was copied from another machine, run `tabdoor-agent init --force` for a new id"
             ),
             "client-joined" => {
                 if media::RESIZING.load(Relaxed) {
@@ -1231,7 +1358,7 @@ impl Agent<'_> {
                     return;
                 }
                 let ice = serde_json::from_value(v.get("iceServers").cloned().unwrap_or_default()).unwrap_or_default();
-                self.sessions.insert(sid, Session { ice, state: State::Joined, key: self.links.key.clone(), who: "link".into() });
+                self.sessions.insert(sid, Session { ice, state: State::Joined, key: self.links.key.clone(), who: "link".into(), viewer: ipc::Viewer::default() });
             }
             // The browser's link to the server closed. A connected session
             // doesn't need it (the browser says goodbye on the data channel,
@@ -1290,16 +1417,27 @@ impl Agent<'_> {
                     self.lockout.fail();
                     return self.bye(&sid, "authentication failed");
                 }
-                // One viewer at a time: the newest authenticated browser wins.
-                let others: Vec<String> =
-                    self.sessions.iter().filter(|(k, v)| **k != sid && matches!(v.state, State::Active(_))).map(|(k, _)| k.clone()).collect();
-                for other in others {
-                    self.bye(&other, "another browser connected");
+                // Several may watch at once (collab::Room), up to a point.
+                let others = self.sessions.iter().filter(|(k, v)| **k != sid && matches!(v.state, State::Active(_) | State::Fitting)).count();
+                if others >= collab::MAX_VIEWERS {
+                    return self.bye(&sid, "too many people are viewing this desktop");
+                }
+                // Nobody signed in at this display: open the desktop now.
+                if let Some(ds) = self.desktop_session.clone() {
+                    match ds.ensure() {
+                        Ok(true) => self.report_status(),
+                        Ok(false) => {}
+                        Err(e) => {
+                            tracing::error!("[{sid}] {e:#}");
+                            return self.bye(&sid, desktop_session::FAILED);
+                        }
+                    }
                 }
                 // The browser's window size: size the screen before the
                 // stream starts, off this thread (a driver reload takes seconds).
+                // Only for the first one: the others see the screen as it is.
                 let fit = v.get("fit").and_then(|f| Some((f.get("w")?.as_u64()?, f.get("h")?.as_u64()?)));
-                if let Some((w, h)) = fit.filter(|_| self.links.gates.resize()) {
+                if let Some((w, h)) = fit.filter(|_| self.links.gates.resize() && others == 0) {
                     self.sessions.get_mut(&sid).unwrap().state = State::Fitting;
                     let (desktop, ctl, sid) = (self.opts.desktop.clone(), self.links.ctl.clone(), sid.to_string());
                     std::thread::spawn(move || {

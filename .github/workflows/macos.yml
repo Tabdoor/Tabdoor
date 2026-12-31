@@ -1,9 +1,9 @@
 # Builds and tests the agent on macOS (Apple silicon) and checks that every
-# GStreamer element the stream needs loads (`rdesk-agent check`).
+# GStreamer element the stream needs loads (`tabdoor-agent check`).
 # First phase: the agent uses Homebrew's GStreamer (on the Mac:
 # `brew install gstreamer libnice-gstreamer`); a package with GStreamer inside
 # comes later. The build is published to the nightly release as
-# rdesk-agent-macos-arm64.
+# tabdoor-agent-macos-arm64.
 name: macos
 
 on:
@@ -12,13 +12,17 @@ on:
     paths: ['agent/**', '.github/workflows/macos.yml']
   workflow_dispatch:
 
+# Read-only unless a job asks for more (publishing, releases).
+permissions:
+  contents: read
+
 jobs:
   agent:
     runs-on: macos-latest
     permissions:
       contents: write # the nightly release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build number
         run: |
@@ -45,16 +49,20 @@ jobs:
           RDESK_PROD_SIGNAL_URL: ${{ vars.RDESK_PROD_SIGNAL_URL }}
         run: |
           cargo build --release
-          cp target/release/rdesk-agent ../rdesk-agent-macos-arm64
+          cp target/release/tabdoor-agent ../tabdoor-agent-macos-arm64
 
       # Every element present (permissions aren't granted on CI, which check only reports).
-      - name: rdesk-agent check
-        run: ./rdesk-agent-macos-arm64 check
+      - name: tabdoor-agent check
+        run: ./tabdoor-agent-macos-arm64 check
 
-      - uses: actions/upload-artifact@v4
+      # Only a convenience (the build of a branch): when the account's artifact
+      # storage is full, publishing goes on without it.
+      - uses: actions/upload-artifact@v7
+        continue-on-error: true
         with:
-          name: rdesk-agent-macos-arm64
-          path: rdesk-agent-macos-arm64
+          retention-days: 7
+          name: tabdoor-agent-macos-arm64
+          path: tabdoor-agent-macos-arm64
 
       - name: Upload to the nightly release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -66,4 +74,4 @@ jobs:
             gh release create nightly -R "$R" --prerelease --target "$GITHUB_SHA" --title "Nightly" --notes "Latest successful build of main." ||
               gh release view nightly -R "$R" >/dev/null
           fi
-          gh release upload nightly rdesk-agent-macos-arm64 -R "$R" --clobber
+          gh release upload nightly tabdoor-agent-macos-arm64 -R "$R" --clobber

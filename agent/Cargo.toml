@@ -1,13 +1,13 @@
 [package]
-name = "rdesk-agent"
+name = "tabdoor-agent"
 version = "0.1.0"
 edition = "2021"
-description = "rdesk host agent: streams a desktop to the browser over WebRTC"
-license = "UNLICENSED"
+description = "Tabdoor host agent: streams a desktop to the browser over WebRTC"
+license = "AGPL-3.0-or-later"
 publish = false
 
 [[bin]]
-name = "rdesk-agent"
+name = "tabdoor-agent"
 path = "src/main.rs"
 
 [dependencies]
@@ -34,6 +34,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
+# TLS to TURN relays (src/turns.rs); the version tokio-tungstenite uses.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+socket2 = { version = "0.6", features = ["all"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 tracing = "0.1"
 # Machine details for the dashboard (src/machine.rs).
@@ -44,9 +47,13 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+[dev-dependencies]
+# Certificates for the TLS tests (src/turns.rs).
+rcgen = "0.14"
+
 # Platform backends (see src/platform).
 [target.'cfg(target_os = "linux")'.dependencies]
-x11rb = { version = "0.13", features = ["xtest", "xfixes"] }
+x11rb = { version = "0.13", features = ["xtest", "xfixes", "xkb"] }
 # Only to make Xlib errors inside GStreamer elements non-fatal (see platform/x11).
 x11-dl = "2"
 # The tray icon (src/tray): StatusNotifierItem over D-Bus, no GTK, so servers

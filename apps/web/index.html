@@ -1,16 +1,23 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <!-- interactive-widget: Android Chrome shrinks the page when its keyboard
          opens, so the remote session's bottom bars stay above the keyboard. -->
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="theme-color" content="#0b0b0c" />
+    <meta name="theme-color" content="#f6f6f3" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <meta name="referrer" content="no-referrer" />
-    <title>rdesk</title>
+    <title>Tabdoor · Remote desktop in your browser, for Linux and Windows</title>
+    <!-- For search engines and link previews; prerender.ts fills them in per language. -->
+    <meta name="description" content="Open-source remote desktop for Linux servers and Windows PCs, in a browser tab. No ports to open, no client to install, end-to-end encrypted." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Tabdoor" />
+    <meta property="og:title" content="Tabdoor · Remote desktop in your browser, for Linux and Windows" />
+    <meta property="og:description" content="Open-source remote desktop for Linux servers and Windows PCs, in a browser tab. No ports to open, no client to install, end-to-end encrypted." />
+    <meta name="twitter:card" content="summary" />
   </head>
   <body>
     <div id="root"></div>

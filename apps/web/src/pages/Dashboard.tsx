@@ -5,6 +5,8 @@ import AppShell, { useShell, wsLabel } from '@/components/AppShell';
 import { Button } from '@/components/ui/button';
 import { type Activity, ApiError, api, canManage, type Device } from '@/lib/api';
 import { ago, browser, since, who } from '@/lib/format';
+import { fmt } from '@/lib/i18n';
+import { tr, useT } from '@/lib/t';
 import { describe } from './ActivityPage';
 import AddDesktopDialog from './AddDesktopDialog';
 import DeviceBrowser, { status } from './DeviceBrowser';
@@ -25,18 +27,19 @@ export default function Dashboard() {
 function Readout({ label, dot, accent, wide, children }: { label: string; dot?: string; accent?: boolean; wide?: boolean; children: ReactNode }) {
   return (
     <div
-      className={`grid min-w-0 flex-[1_1_96px] gap-1 px-3 py-2.5 sm:flex-[1_1_150px] sm:gap-2 sm:px-5 sm:py-4 ${wide ? 'max-sm:hidden' : ''} ${accent ? 'bg-tally text-on-tally' : 'bg-surface'}`}
+      className={`grid min-w-0 flex-[1_1_96px] gap-1.5 rounded-2xl border px-3.5 py-3 sm:flex-[1_1_150px] sm:gap-2.5 sm:px-5 sm:py-4 ${wide ? 'max-sm:hidden' : ''} ${accent ? 'border-tally bg-tally text-on-tally' : 'border-line bg-surface'}`}
     >
-      <span className={`flex items-center gap-2 kicker max-sm:text-[10px] ${accent ? 'text-on-tally' : 'text-ink-muted'}`}>
+      <span className={`flex items-center gap-2 kicker max-sm:text-[11px] ${accent ? 'text-on-tally/75' : ''}`}>
         {dot && <span className={`size-2 rounded-full ${dot}`} aria-hidden />}
         {label}
       </span>
-      <span className="display text-[34px] leading-none tabular-nums sm:text-5xl">{children}</span>
+      <span className="display text-[28px] leading-none tabular-nums sm:text-4xl">{children}</span>
     </div>
   );
 }
 
 function Desktops() {
+  const t = useT();
   const navigate = useNavigate();
   const { current, workspaces, reloadWorkspaces } = useShell();
   const [devices, setDevices] = useState<Device[] | null>(null);
@@ -53,7 +56,7 @@ function Desktops() {
       setError('');
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return navigate('/login', { replace: true });
-      setError(`Couldn't load desktops: ${(e as Error).message}`);
+      setError(tr('dash.loadError', { error: (e as Error).message }));
     }
   }, [navigate, current.id]);
 
@@ -102,17 +105,18 @@ function Desktops() {
   const updates = list.filter((d) => d.update?.available).length;
 
   return (
-    <main className="mx-auto grid max-w-[1440px] gap-3.5 px-4 pt-4 pb-0 sm:gap-6 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+    <main className="mx-auto grid max-w-[1360px] gap-4 px-4 pt-5 pb-0 sm:gap-6 sm:px-6 sm:py-8 lg:px-8">
       <div className="flex flex-wrap items-end gap-4">
         <div className="grid min-w-0 flex-1 gap-1">
-          <span className="kicker text-ink-muted uppercase">
-            {wsLabel(current)} · {list.length} desktop{list.length === 1 ? '' : 's'}
-          </span>
-          <h1 className="display text-[44px] sm:text-6xl">Desktops</h1>
+          <h1 className="display text-[30px] sm:text-[34px]">{t('nav.desktops')}</h1>
+          <p className="text-sm text-ink-muted sm:text-[15px]">
+            {wsLabel(current)} · {t('dash.count', { n: list.length })}
+            {devices && devices.length > 0 && t('dash.online', { n: count('online') + count('in-use') })}
+          </p>
         </div>
         {manage && (
-          <Button size="lg" variant="live" className="h-11 text-base max-sm:hidden" onClick={openAdd}>
-            <Plus /> Add desktop
+          <Button size="lg" variant="live" className="max-sm:hidden" onClick={openAdd}>
+            <Plus /> {t('dash.add')}
           </Button>
         )}
       </div>
@@ -124,24 +128,24 @@ function Desktops() {
       )}
 
       {devices && devices.length > 0 && (
-        <section aria-label="Status" className="flex flex-wrap gap-px overflow-hidden border-2 border-ink bg-ink">
-          <Readout label="Online" dot="bg-online">
+        <section aria-label={t('dash.status')} className="flex flex-wrap gap-2.5 sm:gap-4">
+          <Readout label={t('status.online')} dot="bg-online">
             {count('online') + count('in-use')}
-            <span className="text-sm tracking-normal text-ink-muted sm:text-base"> / {list.length}</span>
+            <span className="text-sm font-medium tracking-normal text-ink-muted"> / {list.length}</span>
           </Readout>
-          <Readout label="In use" dot={live.length > 0 ? 'bg-on-tally' : 'bg-tally'} accent={live.length > 0}>
+          <Readout label={t('status.inUse')} dot={live.length > 0 ? 'bg-on-tally' : 'bg-tally'} accent={live.length > 0}>
             {count('in-use')}
           </Readout>
-          <Readout label="Offline" dot="bg-line-strong">
+          <Readout label={t('status.offline')} dot="bg-line-strong">
             <span className="text-ink-muted">{count('offline')}</span>
           </Readout>
-          <Readout wide label="Viewers now">{live.length}</Readout>
-          <Readout wide label="Updates">{updates ? updates : <span className="text-ink-muted">0</span>}</Readout>
+          <Readout wide label={t('dash.viewersNow')}>{live.length}</Readout>
+          <Readout wide label={t('dash.updates')}>{updates ? updates : <span className="text-ink-muted">0</span>}</Readout>
         </section>
       )}
 
       <div className="flex flex-wrap items-start gap-6">
-        <section aria-label="Desktops" className="min-w-0 flex-[999_1_640px]">
+        <section aria-label={t('nav.desktops')} className="min-w-0 flex-[999_1_640px]">
           {devices === null ? (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-4" aria-hidden>
               {[0, 1, 2].map((i) => (
@@ -156,40 +160,44 @@ function Desktops() {
         </section>
 
         <aside className="grid min-w-0 flex-[1_1_300px] gap-4">
-          <section aria-label="Live now" className="overflow-hidden border-2 border-ink bg-surface">
-            <div className="flex items-center gap-2 px-4 py-3.5">
-              <span
-                className={`size-2 rounded-full ${live.length ? 'bg-tally shadow-[0_0_0_3px_color-mix(in_srgb,var(--tally)_25%,transparent)]' : 'bg-line-strong'}`}
-                aria-hidden
-              />
-              <h2 className="text-base font-semibold">Live now</h2>
+          <section aria-label={t('dash.liveNow')} className="rounded-2xl bg-[#111113] p-1.5 pb-2 text-[#f4f4f4]">
+            <div className="flex items-center gap-2.5 px-3 pt-3 pb-1.5">
+              <span className={`size-2 rounded-full ${live.length ? 'live-pulse bg-tally' : 'bg-[#3e3e44]'}`} aria-hidden />
+              <h2 className="text-[15px] font-bold">{t('dash.liveNow')}</h2>
               <span className="flex-1" />
-              <span className="kicker text-ink-muted uppercase">
-                {live.length} session{live.length === 1 ? '' : 's'}
-              </span>
+              <span className="text-xs text-[#8a8a90]">{t('dash.sessions', { n: live.length })}</span>
             </div>
             {live.length === 0 ? (
-              <p className="border-t border-line px-4 py-4 text-sm text-ink-muted">Nobody is connected right now.</p>
+              <p className="mt-1.5 rounded-xl bg-[#1b1b1e] px-3.5 py-3.5 text-sm text-[#8a8a90]">{t('dash.nobody')}</p>
             ) : (
               live.map(({ d, v }) => (
-                <div key={v.sid} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 border-t border-line px-4 py-3">
-                  <span className="grid size-7 place-items-center rounded-full border border-line bg-surface-sunken text-[11px] font-semibold uppercase">
+                <div key={v.sid} className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-xl bg-[#1b1b1e] px-3.5 py-3">
+                  <span className="grid size-8 place-items-center rounded-full bg-[#2e2e33] text-[11px] font-bold uppercase">
                     {(v.email ?? '··').slice(0, 2)}
                   </span>
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-medium">
-                      {who(v)} on{' '}
-                      <Link to={`/desktops/${d.id}`} className="hover:underline">
-                        {d.name}
-                      </Link>
+                    <div className="truncate text-sm font-semibold">
+                      {fmt(t('dash.whoOn'), {
+                        who: who(v),
+                        desk: (
+                          <Link to={`/desktops/${d.id}`} className="hover:underline">
+                            {d.name}
+                          </Link>
+                        ),
+                      })}
                     </div>
-                    <div className="truncate font-mono text-xs text-ink-muted">
+                    <div className="truncate font-mono text-xs text-[#8a8a90]">
                       {browser(v.userAgent)} · {since(v.since)}
                     </div>
                   </div>
                   {canManage(d.role) && (
-                    <Button variant="ghost" size="sm" className="text-danger hover:text-danger" onClick={() => disconnect(d, v.sid)}>
-                      End
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="border border-[#2e2e33] text-[#ff8a80] hover:bg-[#26262a] hover:text-[#ff8a80]"
+                      onClick={() => disconnect(d, v.sid)}
+                    >
+                      {t('dash.end')}
                     </Button>
                   )}
                 </div>
@@ -197,23 +205,23 @@ function Desktops() {
             )}
           </section>
 
-          <section aria-label="Recent activity" className="overflow-hidden border-2 border-ink bg-surface">
-            <div className="flex items-center px-4 py-3.5">
-              <h2 className="text-base font-semibold">Activity</h2>
+          <section aria-label={t('dash.recent')} className="panel px-1.5 pt-2 pb-1.5">
+            <div className="flex items-center px-3 pt-2 pb-1.5">
+              <h2 className="text-[15px] font-bold">{t('nav.activity')}</h2>
               <span className="flex-1" />
-              <Link to={`/activity/${current.id}`} className="text-sm text-ink-muted hover:text-ink">
-                All
+              <Link to={`/activity/${current.id}`} className="text-sm font-semibold text-ink-muted hover:text-ink">
+                {t('dash.seeAll')}
               </Link>
             </div>
             {activity === null ? null : activity.length === 0 ? (
-              <p className="border-t border-line px-4 py-4 text-sm text-ink-muted">Nothing yet.</p>
+              <p className="px-3 py-3 text-sm text-ink-muted">{t('common.nothingYet')}</p>
             ) : (
               activity.map((a) => (
-                <div key={a.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 border-t border-line px-4 py-3 text-sm">
+                <div key={a.id} className="grid gap-0.5 rounded-lg px-3 py-2.5 text-sm hover:bg-canvas">
                   <span className="min-w-0">
-                    <span className="font-medium">{a.actor ?? 'Someone'}</span> <span className="text-ink-muted">{describe(a)}</span>
+                    <span className="font-semibold">{a.actor ?? t('common.someone')}</span> <span className="text-ink-muted">{describe(a)}</span>
                   </span>
-                  <span className="font-mono text-xs text-ink-muted">{ago(a.at)}</span>
+                  <span className="text-xs text-ink-muted">{ago(a.at)}</span>
                 </div>
               ))
             )}
@@ -222,9 +230,9 @@ function Desktops() {
       </div>
 
       {manage && (
-        <div className="sticky bottom-0 z-10 -mx-4 border-t-2 border-line bg-canvas px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] sm:hidden">
+        <div className="sticky bottom-0 z-10 -mx-4 border-t border-line bg-canvas/90 px-4 backdrop-blur-md pt-3 pb-[max(16px,env(safe-area-inset-bottom))] sm:hidden">
           <Button variant="live" className="h-[52px] w-full text-base" onClick={openAdd}>
-            <Plus /> Add desktop
+            <Plus /> {t('dash.add')}
           </Button>
         </div>
       )}
@@ -246,20 +254,17 @@ function Desktops() {
 }
 
 function Empty({ manage, personal, onAdd }: { manage: boolean; personal: boolean; onAdd: () => void }) {
-  const c = 'absolute size-5 border-ink-muted';
+  const t = useT();
   return (
-    <div className="relative grid place-items-center gap-3 rounded-xl px-6 py-16 text-center">
-      <span className={`${c} top-0 left-0 border-t-2 border-l-2`} aria-hidden />
-      <span className={`${c} top-0 right-0 border-t-2 border-r-2`} aria-hidden />
-      <span className={`${c} bottom-0 left-0 border-b-2 border-l-2`} aria-hidden />
-      <span className={`${c} right-0 bottom-0 border-r-2 border-b-2`} aria-hidden />
-      <h2 className="text-lg font-semibold">No desktops {personal ? 'yet' : 'in this team yet'}</h2>
-      <p className="max-w-md text-sm text-ink-muted">
-        {manage ? 'Install the agent on a machine with a token from Add desktop, or move one here from its settings.' : 'An admin or owner of this team can add desktops.'}
-      </p>
+    <div className="grid place-items-center gap-3 rounded-2xl border border-dashed border-line-strong bg-surface px-6 py-16 text-center">
+      <span className="grid size-12 place-items-center rounded-xl bg-tally text-on-tally [&_svg]:size-5" aria-hidden>
+        <Plus />
+      </span>
+      <h2 className="text-lg font-semibold">{personal ? t('dash.emptyPersonal') : t('dash.emptyTeam')}</h2>
+      <p className="max-w-md text-sm text-ink-muted">{manage ? t('dash.emptyManage') : t('dash.emptyMember')}</p>
       {manage && (
-        <Button onClick={onAdd}>
-          <Plus /> Add desktop
+        <Button variant="live" size="lg" onClick={onAdd}>
+          <Plus /> {t('dash.add')}
         </Button>
       )}
     </div>

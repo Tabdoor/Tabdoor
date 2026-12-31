@@ -51,6 +51,15 @@ pub fn set_virtual_display(on: bool) {
     let _ = on;
 }
 
+/// Something about the screen the dashboard should show (the virtual display
+/// unavailable, say), or None.
+pub fn screen_notice() -> Option<String> {
+    #[cfg(windows)]
+    return windows::virtual_display_notice();
+    #[cfg(not(windows))]
+    None
+}
+
 /// The desktop the agent shows and controls. One per agent process; shared by
 /// all sessions and threads.
 pub trait Desktop: Send + Sync {
@@ -63,6 +72,13 @@ pub trait Desktop: Send + Sync {
     /// `appsrc name=src` from their own thread.
     fn capture_source(&self) -> String;
 
+    /// Re-date captured frames by when they leave the capture element
+    /// (`media::restamp_capture`): for sources that stamp the start of their
+    /// frame slot even when the grab ran late.
+    fn restamp_capture(&self) -> bool {
+        false
+    }
+
     /// GStreamer element that records what the desktop plays (its sound), or
     /// None where there's no way to. Tried before use (`audio_works`).
     fn audio_source(&self) -> Option<String> {
@@ -74,6 +90,12 @@ pub trait Desktop: Send + Sync {
     /// ends, the agent restarts, the browser reconnects. Only when a
     /// supervisor starts the agent again.
     fn restarts_after_resize(&self) -> bool {
+        false
+    }
+
+    /// Screen previews (machine::preview) can be taken while a session
+    /// streams: a second capture alongside the stream's works here.
+    fn previews_while_streaming(&self) -> bool {
         false
     }
 
@@ -124,7 +146,7 @@ pub trait Desktop: Send + Sync {
     fn set_clipboard_files(&self, paths: &[PathBuf]) -> Result<()>;
 }
 
-/// GStreamer elements `capture_source` uses here (`rdesk-agent check`).
+/// GStreamer elements `capture_source` uses here (`tabdoor-agent check`).
 #[cfg(target_os = "linux")]
 pub const CAPTURE_ELEMENTS: &[&str] = &["ximagesrc"];
 #[cfg(windows)]
@@ -175,6 +197,13 @@ pub fn try_capture(source: &str) -> Result<()> {
     })();
     let _ = pipeline.set_state(gst::State::Null);
     result
+}
+
+/// How many of this process's threads have this name.
+#[cfg(all(test, target_os = "linux"))]
+pub fn threads_named(name: &str) -> usize {
+    let tasks = std::fs::read_dir("/proc/self/task").unwrap();
+    tasks.flatten().filter(|t| std::fs::read_to_string(t.path().join("comm")).is_ok_and(|c| c.trim_end() == name)).count()
 }
 
 #[cfg(test)]

@@ -1,16 +1,19 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { Logo } from '@/components/Logo';
+import { AuthArt } from '@/components/AuthArt';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { LangSwitch } from '@/components/LangSwitch';
+import { PublicHeader } from '@/components/PublicHeader';
 import { api } from '@/lib/api';
+import { HOSTED } from '@/lib/hosted';
+import { helpPage } from '@/lib/pages';
+import { useSignedIn } from '@/lib/signed-in';
 import { fmt, useLang } from '@/lib/i18n';
 
 /** Where to go after logging in: back to a connect page or invite that sent us here, else the dashboard. */
 function safeNext(next: string | null) {
-  return next && /^\/(c\/[A-Za-z0-9_-]{8,64}|desktops\/[A-Za-z0-9_-]{8,64}|invite\/rdi_[A-Za-z0-9_-]{20,64}|account|activity\/[A-Za-z0-9_-]{8,64}|teams\/[A-Za-z0-9_-]{8,64})$/.test(next) ? next : '/';
+  return next && /^\/(c\/[A-Za-z0-9_-]{8,64}|desktops\/[A-Za-z0-9_-]{8,64}|invite\/rdi_[A-Za-z0-9_-]{20,64}|account(\?plan=(pro|team))?|activity\/[A-Za-z0-9_-]{8,64}|teams\/[A-Za-z0-9_-]{8,64})$/.test(next) ? next : '/';
 }
 
 const MIN_PASSWORD = 10;
@@ -31,15 +34,16 @@ export const AUTH_EN = {
   'login.busy': 'Logging in…',
   'login.switchText': 'New here?',
   'login.switchLink': 'Create a free account',
+  'login.switchLinkSelf': 'Create an account',
   'signup.title': 'Sign up',
   'signup.h1': 'Get on',
   'signup.h2': 'track.',
-  'signup.lede': 'Free during the beta. Add your first desktop in a minute.',
+  'signup.lede': 'Start on the Free plan. Add your first desktop in a minute.',
+  'signup.ledeSelf': 'Add your first desktop in a minute.',
   'signup.submit': 'Create account',
   'signup.busy': 'Creating your account…',
   'signup.switchText': 'Have an account?',
   'signup.switchLink': 'Log in',
-  back: '← Back to site',
   email: 'Email',
   password: 'Password',
   cantLogin: 'Can’t log in?',
@@ -51,16 +55,20 @@ export const AUTH_EN = {
   ruleNotEmail: 'Not your email address',
   errLen: 'Use at least {n} characters for the password.',
   errEmail: 'Don’t use your email address as the password.',
-  helpNoMail: 'This server can’t send email, so passwords can’t be reset by email. Ask the person who runs this rdesk service to reset yours.',
+  helpNoMail: 'This server can’t send email, so passwords can’t be reset by email. Ask the person who runs this Tabdoor service to reset yours.',
   helpMail: 'Forgot your password? {link}.',
   helpMailLink: 'Get a reset link by email',
-  beta: ' · free during the beta.',
+  beta: ' · free plan, no card needed.',
   helpCenter: 'Help center',
   oss: 'Open source · AGPLv3',
   inviteBy: '{who} invited you to {ws}',
   inviteYou: 'You are invited to {ws}',
   inviteLogin: 'as {role}. Log in with {email} to join.',
   inviteSignup: 'as {role}. Sign up with {email} to join.',
+  'show.t1': 'Remote that feels',
+  'show.t2': 'local.',
+  'show.lede': 'The pointer is drawn on your side, so it never waits for the network. The agent only dials out, and the key in your link never reaches the server.',
+  'show.chips': 'Direct WebRTC|Up to 60 fps|End-to-end encrypted|No open ports',
 };
 type AuthKey = keyof typeof AUTH_EN;
 
@@ -73,15 +81,16 @@ export const AUTH_ZH: Partial<Record<AuthKey, string>> = {
   'login.busy': '正在登录…',
   'login.switchText': '第一次来？',
   'login.switchLink': '免费创建账号',
+  'login.switchLinkSelf': '创建账号',
   'signup.title': '注册',
   'signup.h1': '准备',
   'signup.h2': '出发。',
-  'signup.lede': '测试期免费，一分钟加好第一台桌面。',
+  'signup.lede': '从免费版开始，一分钟加好第一台桌面。',
+  'signup.ledeSelf': '一分钟加好第一台桌面。',
   'signup.submit': '创建账号',
   'signup.busy': '正在创建账号…',
   'signup.switchText': '已有账号？',
   'signup.switchLink': '登录',
-  back: '← 返回首页',
   email: '邮箱',
   password: '密码',
   cantLogin: '登录不了？',
@@ -93,16 +102,20 @@ export const AUTH_ZH: Partial<Record<AuthKey, string>> = {
   ruleNotEmail: '不能和邮箱相同',
   errLen: '密码至少需要 {n} 个字符。',
   errEmail: '不要用邮箱地址当密码。',
-  helpNoMail: '这台服务器不能发邮件，所以无法通过邮件重置密码。请联系运营这个 rdesk 服务的人帮你重置。',
+  helpNoMail: '这台服务器不能发邮件，所以无法通过邮件重置密码。请联系运营这个 Tabdoor 服务的人帮你重置。',
   helpMail: '忘记密码？{link}。',
   helpMailLink: '通过邮件获取重置链接',
-  beta: ' · 测试期免费。',
+  beta: ' · 有免费版，无需绑卡。',
   helpCenter: '帮助中心',
   oss: '开源 · AGPLv3',
   inviteBy: '{who} 邀请你加入 {ws}',
   inviteYou: '你被邀请加入 {ws}',
   inviteLogin: '角色为 {role}。请用 {email} 登录后加入。',
   inviteSignup: '角色为 {role}。请用 {email} 注册后加入。',
+  'show.t1': '远程，快得像',
+  'show.t2': '本地。',
+  'show.lede': '指针在你这边绘制，不等网络。agent 只往外连，链接里的密钥不会到达服务器。',
+  'show.chips': 'WebRTC 直连|最高 60 帧|端到端加密|零开放端口',
 };
 
 export const AUTH_RU: Partial<Record<AuthKey, string>> = {
@@ -114,15 +127,16 @@ export const AUTH_RU: Partial<Record<AuthKey, string>> = {
   'login.busy': 'Входим…',
   'login.switchText': 'Впервые здесь?',
   'login.switchLink': 'Создать бесплатный аккаунт',
+  'login.switchLinkSelf': 'Создать аккаунт',
   'signup.title': 'Регистрация',
   'signup.h1': 'На старт,',
   'signup.h2': 'внимание.',
-  'signup.lede': 'Бесплатно во время беты. Первый рабочий стол — за минуту.',
+  'signup.lede': 'Начните с плана Free. Первый рабочий стол — за минуту.',
+  'signup.ledeSelf': 'Первый рабочий стол — за минуту.',
   'signup.submit': 'Создать аккаунт',
   'signup.busy': 'Создаём аккаунт…',
   'signup.switchText': 'Уже есть аккаунт?',
   'signup.switchLink': 'Войти',
-  back: '← На сайт',
   email: 'Email',
   password: 'Пароль',
   cantLogin: 'Не получается войти?',
@@ -134,19 +148,23 @@ export const AUTH_RU: Partial<Record<AuthKey, string>> = {
   ruleNotEmail: 'Не совпадает с email',
   errLen: 'Пароль должен быть не короче {n} символов.',
   errEmail: 'Не используйте email в качестве пароля.',
-  helpNoMail: 'Этот сервер не умеет отправлять письма, поэтому сбросить пароль по почте нельзя. Попросите того, кто управляет этим сервисом rdesk, сбросить его.',
+  helpNoMail: 'Этот сервер не умеет отправлять письма, поэтому сбросить пароль по почте нельзя. Попросите того, кто управляет этим сервисом Tabdoor, сбросить его.',
   helpMail: 'Забыли пароль? {link}.',
   helpMailLink: 'Получите ссылку для сброса по почте',
-  beta: ' · бесплатно во время беты.',
+  beta: ' · есть бесплатный план, карта не нужна.',
   helpCenter: 'Справка',
   oss: 'Открытый код · AGPLv3',
   inviteBy: '{who} приглашает вас в {ws}',
   inviteYou: 'Вас приглашают в {ws}',
   inviteLogin: 'с ролью {role}. Войдите как {email}, чтобы присоединиться.',
   inviteSignup: 'с ролью {role}. Зарегистрируйтесь как {email}, чтобы присоединиться.',
+  'show.t1': 'Удалённо, но как',
+  'show.t2': 'локально.',
+  'show.lede': 'Указатель рисуется на вашей стороне и не ждёт сети. Агент только подключается наружу, а ключ из ссылки не попадает на сервер.',
+  'show.chips': 'Прямой WebRTC|До 60 к/с|Сквозное шифрование|Без открытых портов',
 };
 
-const field = 'h-12 border-2 border-ink/80 text-base';
+const field = 'h-12 text-base';
 
 /**
  * The login and sign-up pages: one centred form. On a phone the main button
@@ -154,7 +172,11 @@ const field = 'h-12 border-2 border-ink/80 text-base';
  */
 export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
   const { lang, setLang, t } = useLang(AUTH_EN, { zh: AUTH_ZH, ru: AUTH_RU });
-  const m = (k: 'title' | 'h1' | 'h2' | 'lede' | 'submit' | 'busy' | 'switchText' | 'switchLink') => t(`${mode}.${k}`);
+  // An open-source build (no plans, no prices) says nothing about free accounts.
+  const m = (k: 'title' | 'h1' | 'h2' | 'lede' | 'submit' | 'busy' | 'switchText' | 'switchLink') =>
+    !HOSTED && mode === 'signup' && k === 'lede' ? t('signup.ledeSelf') : !HOSTED && mode === 'login' && k === 'switchLink' ? t('login.switchLinkSelf') : t(`${mode}.${k}`);
+  // Chinese runs the two halves of a title together.
+  const gap = lang === 'zh' ? '' : ' ';
   const [mail, setMail] = useState<boolean | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -184,7 +206,7 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
   const lockEmail = mode === 'signup' && !!invite;
 
   useEffect(() => {
-    document.title = `${m('title')} · rdesk`;
+    document.title = `${m('title')} · Tabdoor`;
     setError('');
     setHelp(false);
   }, [mode, lang]);
@@ -197,6 +219,19 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
       () => setMail(false),
     );
   }, [help, mail]);
+
+  function goOn() {
+    const to = safeNext(next);
+    // A connect page is a full page load (it reads the session cookie on its websocket).
+    if (to.startsWith('/c/')) location.replace(to);
+    else navigate(to, { replace: true });
+  }
+
+  // Already logged in: nothing to do here. The form shows meanwhile, so nobody waits for the answer to log in.
+  const signedIn = useSignedIn();
+  useEffect(() => {
+    if (signedIn) goOn();
+  }, [signedIn]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -211,11 +246,8 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
     setBusy(true);
     setError('');
     try {
-      await api('POST', mode === 'login' ? '/api/login' : '/api/signup', { email, password });
-      const to = safeNext(next);
-      // A connect page is a full page load (it reads the session cookie on its websocket).
-      if (to.startsWith('/c/')) location.assign(to);
-      else navigate(to, { replace: true });
+      await api('POST', mode === 'login' ? '/api/login' : '/api/signup', { email, password, lang });
+      goOn();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -224,15 +256,15 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
   }
 
   const seg = (on: boolean) =>
-    `grid h-11 place-items-center font-black uppercase italic tracking-wide ${on ? 'bg-ink text-canvas' : 'text-ink-muted hover:text-ink'}`;
+    `grid h-9 place-items-center rounded-lg text-sm font-semibold ${on ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(11,11,12,0.1)]' : 'text-ink-muted hover:text-ink'}`;
   const longEnough = password.length >= MIN_PASSWORD;
   // null until there is something to compare.
   const notEmail = password && email ? password.trim().toLowerCase() !== email.trim().toLowerCase() : null;
   const rule = (ok: boolean | null, text: string) => (
     <span className={`flex items-center gap-2 text-[13px] ${ok ? 'text-ink' : 'text-ink-muted'}`}>
       <span
-        className={`grid size-4 shrink-0 place-items-center text-[11px] leading-none font-extrabold ${
-          ok ? 'bg-online text-[#0b0b0c]' : ok === false && password ? 'bg-danger text-on-danger' : 'border-2 border-line-strong'
+        className={`grid size-4 shrink-0 place-items-center rounded-full text-[10px] leading-none font-extrabold ${
+          ok ? 'bg-online text-white' : ok === false && password ? 'bg-danger text-on-danger' : 'border-[1.5px] border-line-strong'
         }`}
         aria-hidden
       >
@@ -243,21 +275,22 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
   );
 
   return (
-    <div className="flex min-h-svh flex-col bg-background px-5 pt-4 pb-5 sm:px-10 sm:py-6">
-      <header className="flex items-center gap-4">
-        <Link to="/" className="w-fit" aria-label="rdesk home">
-          <Logo />
-        </Link>
-        <span className="flex-1" />
-        <LangSwitch lang={lang} onChange={setLang} />
-        <Link to="/welcome" className="kicker hidden text-ink-muted hover:text-ink sm:inline">
-          {t('back')}
-        </Link>
-      </header>
+    <div className="flex min-h-svh gap-3.5 bg-background lg:p-3.5">
+    <div className="flex min-w-0 flex-1 flex-col px-5 pt-4 pb-5 sm:px-10 sm:py-6">
+      <PublicHeader lang={lang} setLang={setLang} />
 
-      <form onSubmit={submit} noValidate className="mx-auto flex w-full max-w-[420px] flex-1 flex-col sm:justify-center sm:py-12">
-        <div className="grid flex-1 content-center gap-6 py-8 sm:flex-none sm:gap-7 sm:py-0">
-          <nav aria-label="Account" className="grid grid-cols-2 border-2 border-ink">
+      <form onSubmit={submit} noValidate className="mx-auto flex w-full max-w-[400px] flex-1 flex-col sm:justify-center sm:py-12">
+        <div className="grid flex-1 content-center gap-6 py-8 sm:flex-none sm:py-0">
+          <div className="grid gap-1.5">
+            <h1 className="display text-[32px] sm:text-[36px]">
+              {m('h1')}
+              {gap}
+              {m('h2')}
+            </h1>
+            <p className="text-[15px] text-ink-muted">{m('lede')}</p>
+          </div>
+
+          <nav aria-label="Account" className="grid grid-cols-2 gap-0.5 rounded-[11px] bg-[#ececE7] p-[3px] dark:bg-muted">
             <Link to={`/login${keep}`} className={seg(mode === 'login')} aria-current={mode === 'login' ? 'page' : undefined}>
               {t('login.title')}
             </Link>
@@ -267,22 +300,15 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
           </nav>
 
           {invite && (
-            <p role="note" className="bg-tally px-3 py-2.5 text-sm leading-5 text-on-tally">
+            <p role="note" className="rounded-xl bg-tally px-3.5 py-3 text-sm leading-5 text-on-tally">
               <b>{fmt(t(invite.invitedBy ? 'inviteBy' : 'inviteYou'), { who: invite.invitedBy, ws: invite.workspace })}</b>{' '}
               {fmt(t(mode === 'signup' ? 'inviteSignup' : 'inviteLogin'), { role: invite.role, email: <b>{invite.email}</b> })}
             </p>
           )}
 
-          <div className="grid gap-2.5">
-            <h1 className="display text-[52px] sm:text-7xl">
-              {m('h1')} <span className="mark">{m('h2')}</span>
-            </h1>
-            <p className="text-ink-muted">{m('lede')}</p>
-          </div>
-
           <div className="grid gap-4 sm:gap-[18px]">
             <div className="grid gap-2">
-              <Label htmlFor="email" className="kicker text-ink-muted">
+              <Label htmlFor="email" className="text-[13px] font-semibold">
                 {t('email')}
               </Label>
               <Input
@@ -299,7 +325,7 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
             </div>
             <div className="grid gap-2">
               <div className="flex items-baseline justify-between gap-3">
-                <Label htmlFor="password" className="kicker text-ink-muted">
+                <Label htmlFor="password" className="text-[13px] font-semibold">
                   {t('password')}
                 </Label>
                 {mode === 'login' && (
@@ -323,7 +349,7 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
                 />
                 <button
                   type="button"
-                  className="absolute top-1.5 right-1.5 h-9 px-2.5 font-mono text-[11px] font-semibold tracking-widest text-ink-muted uppercase hover:text-ink"
+                  className="absolute top-2 right-2 h-8 rounded-md bg-surface-sunken px-2.5 text-xs font-semibold text-ink-muted hover:text-ink"
                   aria-label={show ? t('hidePw') : t('showPw')}
                   aria-pressed={show}
                   onClick={() => setShow((s) => !s)}
@@ -338,7 +364,7 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
                 </p>
               )}
               {help && mail !== null && (
-                <p id="login-help" className="border-l-4 border-tally pl-3 text-sm text-ink-muted">
+                <p id="login-help" className="rounded-lg bg-tally/20 px-3 py-2.5 text-sm text-ink">
                   {mail
                     ? fmt(t('helpMail'), {
                         link: (
@@ -360,25 +386,59 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
         </div>
 
         <div className="grid gap-3.5 sm:mt-7">
-          <Button type="submit" variant="live" className="h-14 w-full text-[17px] sm:h-[52px]" disabled={busy}>
-            {busy ? m('busy') : `${m('submit')} →`}
+          <Button type="submit" variant="live" className="h-12 w-full text-[15px]" disabled={busy}>
+            {busy ? m('busy') : m('submit')}
           </Button>
           <p className="text-center text-sm text-ink-muted sm:text-left">
             {m('switchText')}{' '}
-            <Link to={other} className="font-extrabold text-ink underline decoration-tally decoration-4 underline-offset-4">
+            <Link to={other} className="font-semibold text-ink underline decoration-tally decoration-2 underline-offset-4">
               {m('switchLink')}
             </Link>
-            <span className="hidden sm:inline">{mode === 'login' && t('beta')}</span>
+            <span className="hidden sm:inline">{HOSTED && mode === 'login' && t('beta')}</span>
           </p>
         </div>
       </form>
 
       <footer className="hidden flex-wrap gap-4 text-xs text-ink-muted sm:flex">
-        <Link to="/help" className="hover:text-ink">
+        <a href={helpPage(lang)} className="hover:text-ink">
           {t('helpCenter')}
-        </Link>
+        </a>
         <span>{t('oss')}</span>
       </footer>
     </div>
+      <Showcase mode={mode} gap={gap} t={t} />
+    </div>
+  );
+}
+
+/** The yellow panel beside the form on wide screens: a drawing and what Tabdoor is about. */
+function Showcase({ mode, gap, t }: { mode: 'login' | 'signup'; gap: string; t: (k: AuthKey) => string }) {
+  const login = mode === 'login';
+  // The highlighted word, without its full stop.
+  const [, word, stop] = t('show.t2').match(/^(.*?)([.。]?)$/)!;
+  return (
+    <aside className={`hidden min-w-0 flex-[1.1] flex-col justify-center rounded-3xl p-14 text-[#0b0b0c] lg:flex ${login ? 'bg-[#ffd400]' : 'bg-[#fff1a8]'}`} aria-hidden>
+      <div className="mx-auto grid w-full max-w-[632px] gap-8">
+        <AuthArt mode={mode} />
+        <div className="grid gap-2.5">
+          <p className="display text-[32px] leading-[1.25]">
+            {t('show.t1')}
+            {gap}
+            <span className={`rounded-md px-1.5 ${login ? 'bg-white' : 'bg-[#ffd400]'}`}>{word}</span>
+            {stop}
+          </p>
+          <p className="text-[15px] leading-relaxed text-[#3a3626]">{t('show.lede')}</p>
+        </div>
+        <div className="flex flex-wrap gap-2.5">
+          {t('show.chips')
+            .split('|')
+            .map((c) => (
+              <span key={c} className="rounded-full border-2 border-[#0b0b0c] bg-white px-3 py-1.5 text-[13px] leading-5 font-semibold">
+                {c}
+              </span>
+            ))}
+        </div>
+      </div>
+    </aside>
   );
 }

@@ -1,5 +1,5 @@
-//! The agent's local control channel, for the tray icon (`rdesk-agent tray`,
-//! src/tray) on the same machine.
+//! The agent's local control channel, for the tray icon (`tabdoor-agent tray`,
+//! src/tray) and `tabdoor-agent status` (src/status.rs) on the same machine.
 //!
 //! One JSON object per line. On connecting, a client gets the current
 //! [`Status`] and then every change. It may send commands (`{"cmd":"pause"}`,
@@ -8,9 +8,9 @@
 //!
 //! Where:
 //! - Linux/macOS: a Unix socket only its owner can open. Under systemd it's in
-//!   the unit's RuntimeDirectory (/run/rdesk-<user>), else in
-//!   $XDG_RUNTIME_DIR/rdesk, else in the cache folder ([`socket_candidates`]).
-//! - Windows: the named pipe `\\.\pipe\rdesk-agent-<profile>`, open to SYSTEM,
+//!   the unit's RuntimeDirectory (/run/tabdoor-<user>), else in
+//!   $XDG_RUNTIME_DIR/tabdoor, else in the cache folder ([`socket_candidates`]).
+//! - Windows: the named pipe `\\.\pipe\tabdoor-agent-<profile>`, open to SYSTEM,
 //!   Administrators and interactive users (the people at this computer). It
 //!   never carries the connect link there: the service keeps the key from
 //!   non-administrators.
@@ -46,6 +46,9 @@ pub struct Status {
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewer: Option<Viewer>,
+    /// Everyone connected, longest first (`viewer` is the latest).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub viewers: Vec<Viewer>,
     #[serde(default)]
     pub version: String,
     /// The connect link (Unix only: the socket is the user's own).
@@ -71,6 +74,14 @@ struct Line {
 /// The agent's side of the status: every change goes to connected trays.
 #[derive(Clone)]
 pub struct Publisher(Arc<watch::Sender<Status>>);
+
+impl Status {
+    pub fn set_viewers(&mut self, mut viewers: Vec<Viewer>) {
+        viewers.sort_by_key(|v| v.since);
+        self.viewer = viewers.last().cloned();
+        self.viewers = viewers;
+    }
+}
 
 impl Publisher {
     pub fn set(&self, f: impl FnOnce(&mut Status)) {
@@ -162,7 +173,7 @@ async fn listen(profile: &str, status: Arc<watch::Sender<Status>>, tx: mpsc::Unb
 }
 
 #[cfg(unix)]
-fn current_uid() -> u32 {
+pub fn current_uid() -> u32 {
     extern "C" {
         fn getuid() -> u32;
     }
@@ -174,36 +185,43 @@ fn current_uid() -> u32 {
 #[cfg(unix)]
 fn socket_path(profile: &str) -> anyhow::Result<std::path::PathBuf> {
     let name = format!("{profile}.sock");
-    // systemd: RuntimeDirectory= in rdesk-agent@.service.
+    // systemd: RuntimeDirectory= in tabdoor-agent@.service.
     if let Some(d) = std::env::var_os("RUNTIME_DIRECTORY").map(std::path::PathBuf::from).filter(|p| p.is_absolute()) {
         return Ok(d.join(name));
     }
     if let Some(d) = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).filter(|p| p.is_absolute()) {
-        return Ok(d.join("rdesk").join(name));
+        return Ok(d.join(crate::platform::dirs::APP).join(name));
     }
-    Ok(crate::platform::dirs::cache()?.join("rdesk").join(name))
+    Ok(crate::platform::dirs::app(&crate::platform::dirs::cache()?).join(name))
 }
 
-/// Where the tray looks, in order (it can't know which the agent used).
+/// Where the tray looks, in order (it can't know which the agent used); the
+/// last ones are those of an agent installed before the rename to Tabdoor.
 #[cfg(unix)]
 pub fn socket_candidates(profile: &str) -> Vec<std::path::PathBuf> {
     let name = format!("{profile}.sock");
+    use crate::platform::dirs::{APP, OLD_APP};
+    [APP, OLD_APP].iter().flat_map(|app| candidates_for(app, &name)).collect()
+}
+
+#[cfg(unix)]
+fn candidates_for(app: &str, name: &str) -> Vec<std::path::PathBuf> {
     let mut v = Vec::new();
     if let Some(user) = std::env::var("USER").ok().or_else(|| std::env::var("LOGNAME").ok()).filter(|u| !u.is_empty() && !u.contains('/')) {
-        v.push(std::path::PathBuf::from(format!("/run/rdesk-{user}")).join(&name));
+        v.push(std::path::PathBuf::from(format!("/run/{app}-{user}")).join(name));
     }
     if let Some(d) = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).filter(|p| p.is_absolute()) {
-        v.push(d.join("rdesk").join(&name));
+        v.push(d.join(app).join(name));
     }
     if let Ok(d) = crate::platform::dirs::cache() {
-        v.push(d.join("rdesk").join(&name));
+        v.push(d.join(app).join(name));
     }
     v
 }
 
 #[cfg(windows)]
 pub fn pipe_name(profile: &str) -> String {
-    format!(r"\\.\pipe\rdesk-agent-{profile}")
+    format!(r"\\.\pipe\{}-{profile}", crate::platform::windows::service::service_name())
 }
 
 #[cfg(windows)]

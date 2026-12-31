@@ -27,7 +27,7 @@ import { DevicesService } from '../devices/devices.service.js';
 import { PrismaService } from '../prisma.service.js';
 import { SharesService } from '../devices/shares.service.js';
 import { PlanLimitException, PlansService } from '../plans/plans.service.js';
-import { relayUrls } from '../relays.js';
+import { RelaysService } from '../relays/relays.service.js';
 import { AgentHub, type AgentEntry, cleanInfo, type Viewer } from './agent-hub.js';
 import { PassService } from './passes.js';
 import { DEVICE_ID_RE, DeviceRegistry } from './registry.js';
@@ -91,6 +91,7 @@ export class SignalingService implements OnApplicationBootstrap, OnModuleDestroy
     private readonly shares: SharesService,
     private readonly activity: ActivityService,
     private readonly plans: PlansService,
+    private readonly relays: RelaysService,
   ) {}
 
   onApplicationBootstrap() {
@@ -310,9 +311,13 @@ export class SignalingService implements OnApplicationBootstrap, OnModuleDestroy
     // browser measures them and uses the nearest).
     const relay = await this.plans.relayAllowed(id);
     const choice = user ? (await this.db.user.findUnique({ where: { id: user.id }, select: { relay: true } }))?.relay : null;
-    const turnUrls = relay.ok ? relayUrls(this.cfg.turnRelays, choice) : [];
-    const iceServers = iceServersFor(sid, { ...this.cfg, turnUrls });
-    const shareToken = new URL(req.url ?? '/', 'http://localhost').searchParams.get('share');
+    const { urls: turnUrls, names: relayNames } = relay.ok ? await this.relays.offer(choice) : { urls: [], names: {} };
+    // A viewer set to "direct only" gets no relay, and neither does the agent
+    // (either side's relay would do); it still hears whether there is one.
+    const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    const relayOffered = turnUrls.length > 0 && !!this.cfg.turnSecret;
+    const iceServers = iceServersFor(sid, { ...this.cfg, turnUrls: query.get('route') === 'direct' ? [] : turnUrls });
+    const shareToken = query.get('share');
     const share = shareToken ? await this.shares.resolve(shareToken) : null;
     if (shareToken && share?.deviceId !== id) {
       send(ws, { type: 'error', code: 'share', message: 'This share link has expired or was revoked' });
@@ -355,7 +360,7 @@ export class SignalingService implements OnApplicationBootstrap, OnModuleDestroy
     };
     agent.viewers.set(sid, viewer);
     agent.clients.set(sid, ws);
-    send(ws, { type: 'config', sid, iceServers, ...(pass ?? {}) });
+    send(ws, { type: 'config', sid, iceServers, relay: relayOffered, relayNames, ...(pass ?? {}) });
     send(agent.ws, { type: 'client-joined', sid, iceServers });
 
     ws.on('message', (data) => {

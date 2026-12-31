@@ -18,12 +18,16 @@ export interface AgentInfo {
   update?: { ready?: string; error?: string };
   desktop?: string;
   screen?: [number, number];
+  /** Something about the screen to show, e.g. the virtual display unavailable. */
+  notice?: string;
   /** "account": accepts server passes; "link": only the connect link. */
   access?: 'account' | 'link';
   /** Remote actions it can do (see devices.service ACTIONS). */
   actions?: string[];
   /** About the machine, refreshed every few minutes. */
   system?: SystemInfo;
+  /** Nobody is signed in: the agent opens a desktop session on connecting (Linux --session-cmd). */
+  signedOut?: boolean;
 }
 
 export interface SystemInfo {
@@ -183,7 +187,9 @@ export function cleanInfo(info: unknown): AgentInfo {
     if (ready || error) out.update = { ...(ready ? { ready } : {}), ...(error ? { error } : {}) };
   }
   if (Array.isArray(i.screen) && i.screen.length === 2 && i.screen.every(Number.isInteger)) out.screen = i.screen as [number, number];
+  if (typeof i.notice === 'string' && i.notice) out.notice = i.notice.slice(0, 400);
   if (i.access === 'account' || i.access === 'link') out.access = i.access;
+  if (i.signedOut === true) out.signedOut = true;
   if (Array.isArray(i.actions)) out.actions = i.actions.filter((a): a is string => typeof a === 'string').slice(0, 10).map((a) => a.slice(0, 30));
   if (i.system && typeof i.system === 'object') {
     const s = i.system as Record<string, unknown>;

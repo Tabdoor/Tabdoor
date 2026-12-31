@@ -131,22 +131,39 @@ pub fn mono_cursor(mask: &[u8], w: usize, h: usize) -> Vec<u8> {
     out
 }
 
-/// Of the display modes the adapter offers, the largest that fits in
-/// `want`; if none fits, the smallest. Windows can't make up arbitrary sizes
-/// the way an X server with the dummy driver can.
+/// Of the display modes the adapter offers, the one that fills most of the
+/// browser window (`want`), allowing a mode a little larger than the window
+/// (the browser scales it down, by at most `MIN_SCALE`); on a tie, the one
+/// scaled least. If none qualifies, the smallest. Windows can't make up
+/// arbitrary sizes the way an X server with the dummy driver can, and a
+/// basic adapter offers only a few (1440x900 but no 1280x800, say).
 pub fn pick_mode(modes: &[(u32, u32)], want: (u32, u32)) -> Option<(u32, u32)> {
+    const MIN_SCALE: f64 = 0.88;
+    let (ww, wh) = (f64::from(want.0.max(1)), f64::from(want.1.max(1)));
+    // (percent of the window filled, scale) once fitted into the window.
+    let fit = |m: &(u32, u32)| {
+        let s = (ww / f64::from(m.0.max(1))).min(wh / f64::from(m.1.max(1))).min(1.0);
+        let filled = f64::from(m.0) * s * f64::from(m.1) * s / (ww * wh);
+        ((filled * 100.0).round() as u32, s)
+    };
     let area = |m: &&(u32, u32)| u64::from(m.0) * u64::from(m.1);
     modes
         .iter()
-        .filter(|m| m.0 <= want.0 && m.1 <= want.1)
-        .max_by_key(area)
+        .filter(|m| fit(m).1 >= MIN_SCALE)
+        .max_by(|a, b| {
+            let (fa, sa) = fit(a);
+            let (fb, sb) = fit(b);
+            fa.cmp(&fb).then(sa.total_cmp(&sb))
+        })
         .or_else(|| modes.iter().min_by_key(area))
         .copied()
 }
 
-/// Marks the resolutions rdesk added to the Virtual Display Driver's
+/// Marks the resolutions Tabdoor added to the Virtual Display Driver's
 /// `vdd_settings.xml` (the others are the user's own and stay).
-const VDD_MARK: &str = "<!--rdesk-->";
+const VDD_MARK: &str = "<!--tabdoor-->";
+/// The same, from before the rename to Tabdoor.
+const OLD_VDD_MARK: &str = "<!--rdesk-->";
 
 /// The `<resolution>` blocks of a `vdd_settings.xml`, as (start, end) byte ranges.
 fn vdd_blocks(xml: &str) -> Vec<(usize, usize)> {
@@ -173,14 +190,14 @@ pub fn vdd_has_mode(xml: &str, w: u32, h: u32) -> bool {
 }
 
 /// Add `w`x`h` to the driver's settings (the global refresh rates apply to
-/// it too), keeping at most `keep` of the sizes rdesk added: the oldest go.
+/// it too), keeping at most `keep` of the sizes Tabdoor added: the oldest go.
 /// None if the file has no `<resolutions>` list.
 pub fn vdd_add_mode(xml: &str, w: u32, h: u32, keep: usize) -> Option<String> {
     let close = xml.find("</resolutions>")?;
     let block = format!("<resolution>{VDD_MARK}<width>{w}</width><height>{h}</height><refresh_rate>60</refresh_rate></resolution>\n    ");
     let mut out = format!("{}{block}{}", &xml[..close], &xml[close..]);
     loop {
-        let ours: Vec<_> = vdd_blocks(&out).into_iter().filter(|&(s, e)| out[s..e].contains(VDD_MARK)).collect();
+        let ours: Vec<_> = vdd_blocks(&out).into_iter().filter(|&(s, e)| [VDD_MARK, OLD_VDD_MARK].iter().any(|m| out[s..e].contains(m))).collect();
         if ours.len() <= keep.max(1) {
             return Some(out);
         }
@@ -240,6 +257,15 @@ mod tests {
         assert_eq!(pick_mode(&m, (1920, 1200)), Some((1920, 1080)));
         assert_eq!(pick_mode(&m, (800, 600)), Some((1024, 768)));
         assert_eq!(pick_mode(&[], (800, 600)), None);
+        // A basic display adapter's list: a slightly larger mode, scaled down a
+        // little, beats a much smaller one.
+        let basic = [(640, 480), (800, 600), (1024, 768), (1280, 1024), (1600, 1200), (1280, 960), (1440, 900), (1680, 1050), (1920, 1200), (1920, 1080)];
+        assert_eq!(pick_mode(&basic, (1440, 896)), Some((1440, 900)));
+        assert_eq!(pick_mode(&basic, (1280, 800)), Some((1440, 900)));
+        assert_eq!(pick_mode(&basic, (1280, 720)), Some((1024, 768)));
+        assert_eq!(pick_mode(&basic, (1024, 768)), Some((1024, 768)));
+        assert_eq!(pick_mode(&basic, (1920, 1080)), Some((1920, 1080)));
+        assert_eq!(pick_mode(&basic, (640, 480)), Some((640, 480)));
     }
 
     #[test]

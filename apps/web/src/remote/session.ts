@@ -4,12 +4,15 @@
 
 import { importDeviceKey, mac, randomNonce, verifyMac } from '@rdesk/protocol';
 import { createRemoteCursor, type RemoteCursor } from './cursor';
+import { createPeoplePointers, type PeoplePointers } from './pointers';
 import { attachFiles, createTransferUi, type FileChannel, type TransferUi } from './files';
 import { attachInput, type Channels } from './input';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
+import { LatencyMeter, type LatencySummary } from './latency';
 import { judge, type Quality } from './quality';
 import { PathReporter } from './usage';
-import { nearestRelay, type RelayChoice } from './relay';
+import { nearestRelay, type RelayChoice, relayHost } from './relay';
+import { reasonText, tr } from './text';
 
 export interface Features {
   /** A TURN relay is set up. */
@@ -31,17 +34,34 @@ const AUTO_RELAY_SETTLE_S = 5;
 /** A connection not up by then is given up on (and retried). */
 const CONNECT_TIMEOUT_MS = 20_000;
 
+/** Who is watching this desktop, and who of them controls it (agent's `{t:'room'}`). */
+export interface Room {
+  people: string[];
+  /** Each one's colour number (pointers.ts), theirs while they are here. */
+  colors: number[];
+  /** This browser, in `people`. */
+  me: number;
+  /** Who controls it; null: nobody (the next click or key takes it). */
+  holder: number | null;
+}
+
 export interface Status {
   text: string;
   detail?: string;
   error?: boolean;
   /** Not retrying on its own; offer a Reconnect button. */
   idle?: boolean;
+  /** The Reconnect button's label, if not "Reconnect here". */
+  action?: string;
+  /** What that button does, if not reconnecting as before. */
+  run?: () => void;
 }
 
 export interface RemoteView {
   video: HTMLVideoElement;
   cursorImg: HTMLImageElement;
+  /** Holds the other people's pointers. */
+  pointers: HTMLElement;
   transfers: HTMLElement;
   /** null: connected (hide the overlay). */
   onStatus(s: Status | null): void;
@@ -55,6 +75,10 @@ export interface RemoteView {
   onQuality?(q: Quality | null): void;
   /** What this session offers: a TURN relay to choose, remote sound. */
   onFeatures?(f: Features): void;
+  /** Who is watching and who controls the desktop; null when not connected. */
+  onRoom?(r: Room | null): void;
+  /** Input from here was ignored: `holder` is still using the desktop. */
+  onBusy?(holder: string): void;
   /** No key and no pass, and not logged in: send them to the login page. */
   onLoginNeeded(): void;
   /** The remembered key failed: stop using it. */
@@ -63,13 +87,45 @@ export interface RemoteView {
 
 type SignalMsg = { type: string; [k: string]: any };
 
+/** What the viewer measures, for bench scripts (bench/latency.mjs). Counters are totals. */
+export interface BenchSnapshot {
+  latency: LatencySummary | null;
+  width: number;
+  height: number;
+  codec: string | null;
+  encoder: string | null;
+  route: 'direct' | 'relay';
+  rttMs: number | null;
+  fps: number;
+  kbps: number | null;
+  packetsLost: number;
+  nack: number;
+  pli: number;
+  freezes: number;
+  targetKbps: number | null;
+  agentLossPct: number | null;
+}
+
+declare global {
+  interface Window {
+    /** Set while a session shows video. */
+    rdeskBench?: { owner: unknown; snapshot(windowMs?: number): BenchSnapshot | null; reset(): void };
+  }
+}
+
 export class RemoteController {
   private attempt = 0;
   private session: Session | null = null;
   private stopped = false;
   private retryTimer?: ReturnType<typeof setTimeout>;
   resizedThisSession = false;
+  /** When this browser last asked for its size with the fit button. */
+  private fitAskedAt = 0;
+  /** Reconnecting after someone else resized the screen: don't resize it back. */
+  keepSize = false;
+  room: Room | null = null;
   readonly cursor: RemoteCursor;
+  readonly pointers: PeoplePointers;
   prefs: Prefs = loadPrefs();
   /** Plays the remote sound, apart from the video so it can stay muted. */
   readonly audio = new Audio();
@@ -94,6 +150,7 @@ export class RemoteController {
     readonly shareToken: string | null = null,
   ) {
     this.cursor = createRemoteCursor(view.video, view.cursorImg);
+    this.pointers = createPeoplePointers(view.video, view.pointers);
     this.transfers = createTransferUi(view.transfers);
     window.addEventListener('focus', this.onFocus);
     window.addEventListener('pagehide', this.onPageHide);
@@ -114,6 +171,16 @@ export class RemoteController {
     this.poorSecs = 0;
     this.closing('route changed');
     this.resume(); // the route is chosen when the connection is made
+  }
+
+  /**
+   * The account's relay choice changed (the server sends a connection only
+   * the chosen relay's addresses): reconnect if media goes through a relay.
+   */
+  relayChanged() {
+    if (!this.relayOnly && !this.session?.viaRelay) return;
+    this.closing('relay changed');
+    this.resume();
   }
 
   setScale(scale: Prefs['scale']) {
@@ -160,6 +227,7 @@ export class RemoteController {
     clearTimeout(this.retryTimer);
     this.session?.close();
     this.cursor.dispose();
+    this.pointers.dispose();
     window.removeEventListener('focus', this.onFocus);
   }
 
@@ -170,7 +238,27 @@ export class RemoteController {
 
   fit() {
     this.resizedThisSession = false;
+    this.fitAskedAt = performance.now();
     this.session?.maybeFit(true);
+  }
+
+  /** Take control of the desktop (others watching; see collab.rs in the agent). */
+  takeControl() {
+    this.session?.sendInput({ t: 'control', take: true });
+    this.view.video.focus();
+  }
+
+  /** Let the others take control at once. */
+  releaseControl() {
+    this.session?.sendInput({ t: 'control', release: true });
+  }
+
+  /** The agent said who is here. */
+  setRoom(room: Room | null) {
+    this.room = room;
+    this.cursor.watch(room !== null && room.people.length > 1 && room.holder !== room.me);
+    this.pointers.setRoom(room);
+    this.view.onRoom?.(room);
   }
 
   /** Ctrl+Alt+Del on the remote (browsers can't send it as keys). */
@@ -206,9 +294,9 @@ export class RemoteController {
   }
 
   upload(files: File[], folders: number) {
-    if (folders) this.transfers.notice('Folders can’t be uploaded yet; drop the files inside them');
+    if (folders) this.transfers.notice(tr('noFolderUpload'));
     if (!files.length) return;
-    if (!this.files) return this.transfers.notice('Not connected');
+    if (!this.files) return this.transfers.notice(tr('notConnected'));
     void this.files.upload(files);
   }
 
@@ -219,8 +307,12 @@ export class RemoteController {
       try {
         key = await importDeviceKey(this.linkKey);
       } catch {
-        return this.view.onStatus({ text: 'Invalid link', detail: 'The key in this link is malformed.', error: true });
+        return this.view.onStatus({ text: tr('invalidLink'), detail: tr('malformedKey'), error: true });
       }
+      // Stopped while the key was imported (React runs effects twice in
+      // development): don't open a session nobody will close. The agent
+      // keeps every viewer now, so it would linger as a second person.
+      if (this.stopped) return;
     }
     this.session?.close();
     const s = (this.session = new Session(this, key));
@@ -238,8 +330,8 @@ export class RemoteController {
     }
     if (s.fatal === 'no access' && this.shareToken) {
       return this.view.onStatus({
-        text: 'No access',
-        detail: 'This desktop accepts only its own connect link now, so share links don’t work. Ask whoever sent it.',
+        text: tr('noAccess'),
+        detail: tr('noAccessShare'),
         error: true,
       });
     }
@@ -249,8 +341,8 @@ export class RemoteController {
       const me = await fetch('/api/me').catch(() => null);
       if (me?.status === 401) return this.view.onLoginNeeded();
       return this.view.onStatus({
-        text: 'No access',
-        detail: "Your account can't open this desktop from the dashboard (it isn't in your account, or it's set to link only). Use its full connect link.",
+        text: tr('noAccess'),
+        detail: tr('noAccessAccount'),
         error: true,
       });
     }
@@ -259,19 +351,67 @@ export class RemoteController {
       this.view.onKeyRejected();
       return this.view.onStatus({ text: s.fatal, error: true });
     }
+    if (s.reason === 'too many people are viewing this desktop') {
+      this.view.onToolbar(false);
+      return this.view.onStatus({
+        text: tr('tooManyPeople'),
+        detail: tr('tooManyPeopleDetail'),
+        idle: true,
+        action: tr('tryAgain'),
+      });
+    }
     if (s.reason === 'another browser connected') {
       // Don't reconnect on our own: two open tabs would keep kicking each other off.
       this.view.onToolbar(false);
       return this.view.onStatus({
-        text: 'Opened somewhere else',
-        detail: 'This desktop is now being viewed in another tab or on another device.',
+        text: tr('elsewhere'),
+        detail: tr('elsewhereDetail'),
         idle: true,
       });
     }
+    if (s.reason === 'signed out') {
+      // Logged out of the remote desktop: connecting again opens a new
+      // session there, so only when asked.
+      this.view.onToolbar(false);
+      return this.view.onStatus({
+        text: tr('signedOut'),
+        detail: tr('signedOutDetail'),
+        idle: true,
+        action: tr('newSession'),
+      });
+    }
+    if (s.reason === 'the desktop session ended as it started') {
+      this.view.onToolbar(false);
+      return this.view.onStatus({
+        text: tr('didntStart'),
+        detail: tr('didntStartDetail'),
+        error: true,
+        idle: true,
+        action: tr('tryAgain'),
+      });
+    }
+    if (s.noPath && this.directOnly && s.relayOffered) {
+      // Direct only, and there is no direct path: retrying alone won't help.
+      this.view.onToolbar(false);
+      return this.view.onStatus({
+        text: tr('noDirect'),
+        detail: tr('noDirectDetail'),
+        error: true,
+        idle: true,
+        action: tr('useAuto'),
+        run: () => this.setRoute('auto'),
+      });
+    }
+    // Someone else resized the screen (the agent restarts for it on Windows):
+    // keep their size rather than fit it back to this window.
+    if (s.reason === 'resize' && performance.now() - this.fitAskedAt > 30_000) {
+      this.keepSize = true;
+      this.resizedThisSession = true;
+    }
     const delay = s.reason === 'resize' ? 200 : Math.min(30_000, 1000 * 2 ** Math.min(this.attempt++, 5));
     this.view.onStatus({
-      text: s.reason === 'resize' ? 'Resizing…' : 'Reconnecting…',
-      detail: s.reason && s.reason !== 'resize' ? s.reason : '',
+      text: s.reason === 'resize' ? tr('resizing') : tr('reconnecting'),
+      detail: s.reason && s.reason !== 'resize' ? reasonText(s.reason) : '',
     });
     this.retryTimer = setTimeout(() => void this.connect(), delay);
   }
@@ -284,6 +424,11 @@ export class RemoteController {
       this.autoRelay === 'on' ||
       new URLSearchParams(location.search).get('relay') === '1'
     );
+  }
+
+  /** Whether this connection must not use the relay (?relay=1 wins over the menu). */
+  get directOnly() {
+    return this.prefs.route === 'direct' && !this.relayOnly;
   }
 
   /**
@@ -350,6 +495,10 @@ class Session {
   reason = '';
   wasConnected = false;
   fatal = '';
+  /** ICE found no working path to the agent. */
+  noPath = false;
+  /** The server has a relay for this desktop, even if this connection goes without it. */
+  relayOffered = false;
   closed = false;
   files: FileChannel | null = null;
   /** What the agent said it understands beyond keys and clicks. */
@@ -361,6 +510,8 @@ class Session {
   private sid = '';
   private cnonce = '';
   private iceServers: RTCIceServer[] = [];
+  /** Relay names by the host in their addresses (config.relayNames). */
+  private relayNames: Record<string, string> = {};
   /** The nearest relay, measured while the handshake runs. */
   private relay: Promise<RelayChoice> | null = null;
   private relayInfo: RelayChoice | null = null;
@@ -369,9 +520,13 @@ class Session {
   private statsTimer?: ReturnType<typeof setInterval>;
   private readonly path = new PathReporter((m) => this.send(m));
   private done!: (reason: string) => void;
-  private rate: { kbps: number; fast?: boolean; queueMs?: number; rttMs?: number; loss: number } | null = null;
+  private rate: { kbps: number; fast?: boolean; boost?: boolean; queueMs?: number; rttMs?: number; loss: number } | null = null;
   private lastBytes: number | null = null;
   private lastAudioBytes: number | null = null;
+  private latency: LatencyMeter | null = null;
+  /** The last second's figures, for bench scripts (`window.rdeskBench`). */
+  private bench: Omit<BenchSnapshot, 'latency'> | null = null;
+  private benchBytes: { bytes: number; at: number } | null = null;
   private incomingImage = { id: null as number | null, parts: [] as Uint8Array<ArrayBuffer>[] };
 
   constructor(
@@ -395,20 +550,28 @@ class Session {
     dc.send(JSON.stringify({ t: 'view', picture: this.ctl.prefs.picture, fps: this.ctl.prefs.fps }));
   }
 
+  /** Media goes through a TURN relay now. */
+  get viaRelay() {
+    return this.onRelay;
+  }
+
   get hasRelay() {
     return this.iceServers.some((s) => (Array.isArray(s.urls) ? s.urls : [s.urls]).some((u) => /^turns?:/.test(u)));
   }
 
   features() {
     const autoRelay = this.ctl.prefs.route === 'auto' && (this.ctl.autoRelay === 'trying' || this.ctl.autoRelay === 'on');
-    this.ctl.view.onFeatures?.({ relay: this.hasRelay, autoRelay, sound: this.caps.audio, view: this.caps.view });
+    this.ctl.view.onFeatures?.({ relay: this.relayOffered, autoRelay, sound: this.caps.audio, view: this.caps.view });
   }
 
   close() {
     this.closed = true;
     this.ctl.view.onQuality?.(null);
+    if (this.ctl.room) this.ctl.setRoom(null);
     this.detachInput?.();
     clearInterval(this.statsTimer);
+    this.latency?.stop();
+    if (window.rdeskBench?.owner === this) delete window.rdeskBench;
     // Tell the agent why, so it can tell this from a broken link; and give
     // the message a moment to leave before the connection goes.
     const dc = this.channels.input;
@@ -421,6 +584,10 @@ class Session {
       }
       setTimeout(() => pc.close(), 200);
     } else pc?.close();
+    // And through the server: when the page is reloaded or closed, the message
+    // above dies with it, and the agent would keep this viewer (and its
+    // control) until the connection times out, next to the reloaded page.
+    if (this.ws?.readyState === WebSocket.OPEN) this.send({ type: 'bye', reason: this.reason || 'closed' });
     this.ws?.close();
   }
 
@@ -432,10 +599,13 @@ class Session {
         this.close();
         resolve();
       };
-      this.ctl.view.onStatus({ text: 'Connecting…' });
+      this.ctl.view.onStatus({ text: tr('connecting') });
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const share = this.ctl.shareToken ? `&share=${encodeURIComponent(this.ctl.shareToken)}` : '';
-      this.ws = new WebSocket(`${proto}://${location.host}/ws/client?id=${encodeURIComponent(this.ctl.deviceId)}${share}`);
+      // Direct only: the server then gives neither side a relay. Leaving it out
+      // here alone wouldn't do, as the agent could still come in through its own.
+      const route = this.ctl.directOnly ? '&route=direct' : '';
+      this.ws = new WebSocket(`${proto}://${location.host}/ws/client?id=${encodeURIComponent(this.ctl.deviceId)}${share}${route}`);
       this.ws.onmessage = (ev) => this.onSignal(JSON.parse(ev.data)).catch((e) => this.done(String(e)));
       // Once connected, the session is peer to peer and doesn't need the
       // server: it carries on if the server restarts or the link to it drops.
@@ -462,6 +632,8 @@ class Session {
       case 'config': {
         this.sid = msg.sid;
         this.iceServers = msg.iceServers;
+        this.relayOffered = msg.relay ?? this.hasRelay;
+        this.relayNames = msg.relayNames && typeof msg.relayNames === 'object' ? msg.relayNames : {};
         this.relay = nearestRelay(this.iceServers).catch(() => ({ servers: this.iceServers, host: null, rttMs: null }));
         this.features();
         this.cnonce = randomNonce();
@@ -476,26 +648,27 @@ class Session {
           this.key = await importDeviceKey(msg.sessionKey);
           pass = msg.pass;
         }
-        this.ctl.view.onStatus({ text: 'Authenticating…' });
+        this.ctl.view.onStatus({ text: tr('authenticating') });
         this.send({ type: 'hello', cnonce: this.cnonce, ...(pass ? { pass } : {}) });
         break;
       }
       case 'challenge': {
         // The agent must prove it holds the key before we reveal anything.
         if (!(await verifyMac(this.key!, 'agent', this.sid, this.cnonce, msg.proof))) {
-          this.fatal = "Key mismatch: this link's key doesn't match the agent. It's probably an old link (run `rdesk-agent link` for the current one).";
+          this.fatal = tr('keyMismatch');
           return this.done('agent auth failed');
         }
         // The window's size comes along, so the agent can size the screen
         // before the stream starts (no picture at the old size, no reconnect).
-        const fit = this.wantedSize();
+        const fit = this.ctl.keepSize ? null : this.wantedSize();
+        this.ctl.keepSize = false;
         this.send({ type: 'auth', mac: await mac(this.key!, 'client', this.sid, msg.nonce), ...(fit ? { fit } : {}) });
-        this.ctl.view.onStatus({ text: 'Starting stream…' });
+        this.ctl.view.onStatus({ text: tr('startingStream') });
         break;
       }
       case 'offer': {
         if (!(await verifyMac(this.key!, 'offer', this.sid, msg.sdp, msg.mac))) {
-          this.fatal = 'Connection tampered with (offer failed integrity check).';
+          this.fatal = tr('tampered');
           return this.done('bad offer mac');
         }
         await this.answer(msg.sdp);
@@ -507,19 +680,18 @@ class Session {
         }
         break;
       case 'bye':
-        if (msg.reason === 'this desktop accepts only its connect link' || msg.reason === 'connect pass rejected') {
-          this.fatal = `${msg.reason[0].toUpperCase()}${msg.reason.slice(1)}. Open it with its full connect link (\`rdesk-agent link\` on that machine).`;
-        }
-        if (msg.reason === 'authentication failed') this.fatal = 'Wrong key. Get a fresh link with `rdesk-agent link`.';
-        if (msg.reason?.startsWith('too many')) this.fatal = msg.reason;
+        if (msg.reason === 'this desktop accepts only its connect link') this.fatal = tr('linkOnly');
+        if (msg.reason === 'connect pass rejected') this.fatal = tr('passRejected');
+        if (msg.reason === 'authentication failed') this.fatal = tr('wrongKey');
+        if (msg.reason?.startsWith('too many failed')) this.fatal = tr('tooMany');
         // Ended from the dashboard: don't reconnect on our own.
-        if (msg.reason?.startsWith('disconnected by ')) this.fatal = `${msg.reason[0].toUpperCase()}${msg.reason.slice(1)}.`;
-        if (msg.reason === 'the share link was revoked') this.fatal = 'The share link was revoked.';
+        if (msg.reason?.startsWith('disconnected by ')) this.fatal = tr('disconnectedBy', { who: msg.reason.slice('disconnected by '.length) });
+        if (msg.reason === 'the share link was revoked') this.fatal = tr('shareRevoked');
         return this.done(msg.reason || 'agent ended the session');
       case 'error':
-        if (msg.code === 'offline') return this.done('Agent is offline. Is rdesk-agent running?');
+        if (msg.code === 'offline') return this.done('Agent is offline. Is tabdoor-agent running?');
         if (msg.code === 'share') {
-          this.fatal = 'This share link has expired or was revoked. Ask for a new one.';
+          this.fatal = tr('shareExpired');
           return this.done('share link');
         }
         return this.done(msg.message || 'server error');
@@ -562,6 +734,14 @@ class Session {
       }
       video.srcObject = new MediaStream([e.track]);
       video.play().catch(() => {});
+      this.latency?.stop();
+      this.latency = new LatencyMeter(video);
+      this.latency.start();
+      window.rdeskBench = {
+        owner: this,
+        snapshot: (windowMs = 5000) => (this.bench ? { ...this.bench, latency: this.latency?.summary(windowMs) ?? null } : null),
+        reset: () => this.latency?.reset(),
+      };
     };
     pc.ondatachannel = (e) => {
       channels[e.channel.label] = e.channel;
@@ -585,7 +765,14 @@ class Session {
         // RTT probe for the agent's bitrate control: echo immediately.
         e.channel.onmessage = (m) => {
           const msg = JSON.parse(m.data);
-          if (msg.t === 'ping' && e.channel.readyState === 'open') e.channel.send(JSON.stringify({ t: 'pong', ts: msg.ts }));
+          // `at`: when it got here on this page's clock, so the agent can
+          // match its clock to ours (frame capture times, latency.ts).
+          if (msg.t === 'ping' && e.channel.readyState === 'open')
+            e.channel.send(JSON.stringify({ t: 'pong', ts: msg.ts, at: Math.round(performance.now() * 1000) / 1000 }));
+          // Where someone else's pointer is: whoever controls the desktop
+          // ('pointer'; older agents send only theirs, unnumbered), or watches.
+          else if (msg.t === 'pointer' || msg.t === 'peer')
+            this.ctl.pointers.move(typeof msg.c === 'number' ? msg.c : null, Number(msg.x), Number(msg.y));
         };
       }
     };
@@ -595,12 +782,17 @@ class Session {
     // A path that never comes up (an unreachable relay gathers no candidates,
     // so the connection never even fails): give up and start over.
     const connectTimer = setTimeout(() => {
-      if (pc.connectionState !== 'connected') this.done(relayOnly ? 'the relay did not answer' : 'network path timed out');
+      if (pc.connectionState === 'connected') return;
+      this.noPath = true;
+      this.done(relayOnly ? 'the relay did not answer' : 'network path timed out');
     }, CONNECT_TIMEOUT_MS);
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') clearTimeout(connectTimer);
       if (pc.connectionState === 'connected') this.ctl.connected();
-      else if (pc.connectionState === 'failed') this.done('network path failed (is a TURN relay configured?)');
+      else if (pc.connectionState === 'failed') {
+        this.noPath = !this.wasConnected; // a path that worked and dropped is worth retrying
+        this.done('network path failed (is a TURN relay configured?)');
+      }
     };
     video.onloadedmetadata = () => this.maybeFit(false);
 
@@ -630,6 +822,18 @@ class Session {
       this.applyView();
     } else if (msg.t === 'cursor') {
       this.ctl.cursor.set(msg);
+    } else if (msg.t === 'room' && Array.isArray(msg.people)) {
+      const people: string[] = msg.people.map(String);
+      this.ctl.setRoom({
+        people,
+        colors: people.map((_, i) => (Array.isArray(msg.colors) && typeof msg.colors[i] === 'number' ? msg.colors[i] : i)),
+        me: Number(msg.me),
+        holder: typeof msg.holder === 'number' ? msg.holder : null,
+      });
+    } else if (msg.t === 'busy') {
+      this.ctl.view.onBusy?.(String(msg.holder ?? ''));
+    } else if (msg.t === 'clock') {
+      this.latency?.setClock(msg);
     } else if (msg.t === 'rate') {
       this.rate = msg;
     } else if (msg.t === 'clip' && typeof msg.text === 'string') {
@@ -683,8 +887,37 @@ class Session {
     const off = Math.abs(video.videoWidth - w) > 32 || Math.abs(video.videoHeight - h) > 32;
     if (force || (off && !this.ctl.resizedThisSession)) {
       this.ctl.resizedThisSession = true;
-      dc.send(JSON.stringify({ t: 'resize', w, h }));
+      // `manual`: asked for with the fit button. With others watching, the
+      // agent resizes only for that, not for a window resize.
+      dc.send(JSON.stringify({ t: 'resize', w, h, manual: force }));
     }
+  }
+
+  /** Figures a bench script reads through `window.rdeskBench`, overlay or not. */
+  private collectBench(report: RTCStatsReport, rttMs: number | null) {
+    report.forEach((r) => {
+      if (r.type !== 'inbound-rtp' || r.kind !== 'video') return;
+      const now = performance.now();
+      const prev = this.benchBytes;
+      this.benchBytes = { bytes: r.bytesReceived, at: now };
+      const { video } = this.ctl.view;
+      this.bench = {
+        width: video.videoWidth,
+        height: video.videoHeight,
+        codec: report.get(r.codecId)?.mimeType ?? null,
+        encoder: this.caps.encoder ?? null,
+        route: this.onRelay ? 'relay' : 'direct',
+        rttMs,
+        fps: r.framesPerSecond ?? 0,
+        kbps: prev && now > prev.at ? Math.round(((r.bytesReceived - prev.bytes) * 8) / (now - prev.at)) : null,
+        packetsLost: r.packetsLost ?? 0,
+        nack: r.nackCount ?? 0,
+        pli: r.pliCount ?? 0,
+        freezes: r.freezeCount ?? 0,
+        targetKbps: this.rate?.kbps ?? null,
+        agentLossPct: this.rate?.loss ?? null,
+      };
+    });
   }
 
   private async updateStats() {
@@ -698,6 +931,7 @@ class Session {
       this.onRelay = report.get(r.localCandidateId)?.candidateType === 'relay';
     });
     this.ctl.view.onRtt?.(rttMs);
+    this.collectBench(report, rttMs);
     if (this.rate) {
       // Loss over the last few reports, so one bad second doesn't flash red.
       this.lossWindow = [...this.lossWindow.slice(-4), this.rate.loss];
@@ -722,7 +956,12 @@ class Session {
         // How media travels: direct UDP, or via the TURN relay (and how we
         // reach the relay: udp, tcp or tls).
         const local = report.get(r.localCandidateId);
-        const relay = this.relayInfo?.host ? ` ${this.relayInfo.host}, ${this.relayInfo.rttMs} ms` : '';
+        // The relay by its name, never its address: the one this candidate
+        // came from (its TURN url), else the nearest as measured.
+        const host = local?.url ? relayHost(local.url) : this.relayInfo?.host;
+        const name = host ? this.relayNames[host] : undefined;
+        const measured = this.relayInfo?.host && this.relayInfo.host === host && this.relayInfo.rttMs != null ? `, ${this.relayInfo.rttMs} ms` : '';
+        const relay = name ? ` ${name}${measured}` : '';
         const auto = this.ctl.prefs.route === 'auto' && this.ctl.autoRelay === 'trying' ? ', trying' : this.ctl.autoRelay === 'on' ? ', auto' : '';
         if (local) path = local.candidateType === 'relay' ? `  via relay (${local.relayProtocol ?? '?'}${relay}${auto})` : `  direct (${local.protocol})`;
       }
@@ -743,8 +982,10 @@ class Session {
         repair = `\nfec ${r.fecPacketsReceived ?? '-'} (${r.fecPacketsDiscarded ?? 0} unused)  nack ${r.nackCount ?? '-'}  pli ${r.pliCount ?? '-'}  freezes ${r.freezeCount ?? '-'}`;
       }
     });
+    const lat = this.latency?.summary();
+    const latency = lat ? `\nlatency ${lat.p50} ms (p95 ${lat.p95})  = net ${lat.net} + decode ${lat.decode} + display ${lat.display}` : '';
     const r = this.rate;
-    const target = r ? `\ntarget ${r.kbps} kbps${r.fast ? ' (LAN)' : ''}  queue ${r.queueMs ?? '-'} ms\nagent rtt ${r.rttMs ?? '-'} ms  loss ${r.loss}%` : '';
-    this.ctl.view.onStats(`${video.videoWidth}x${video.videoHeight}  ${codec}${path}\nrtt ${rtt}  fps ${fps}\n${kbps} kbps  lost ${lost}\njitter buf ${jitter}${repair}${audio}${target}`);
+    const target = r ? `\ntarget ${r.kbps} kbps${r.fast ? ' (LAN)' : r.boost ? ' (more: the path has room)' : ''}  queue ${r.queueMs ?? '-'} ms\nagent rtt ${r.rttMs ?? '-'} ms  loss ${r.loss}%` : '';
+    this.ctl.view.onStats(`${video.videoWidth}x${video.videoHeight}  ${codec}${path}\nrtt ${rtt}  fps ${fps}\n${kbps} kbps  lost ${lost}\njitter buf ${jitter}${latency}${repair}${audio}${target}`);
   }
 }

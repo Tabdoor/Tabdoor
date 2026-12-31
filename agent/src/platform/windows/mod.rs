@@ -28,7 +28,12 @@ pub fn set_virtual_display(on: bool) {
     vdd::set_enabled(on);
 }
 
-/// `rdesk-agent virtual-display install|remove`.
+/// Why the virtual display isn't in use although it's on, for the dashboard.
+pub fn virtual_display_notice() -> Option<String> {
+    vdd::notice()
+}
+
+/// `tabdoor-agent virtual-display install|remove`.
 pub fn virtual_display_driver(install: bool) -> Result<()> {
     if install {
         vdd::install()
@@ -59,7 +64,7 @@ impl WindowsDesktop {
 }
 
 /// The Windows package ships GStreamer next to the agent: its DLLs beside
-/// rdesk-agent.exe and the plugins in `lib\gstreamer-1.0`. Point GStreamer
+/// tabdoor-agent.exe and the plugins in `lib\gstreamer-1.0`. Point GStreamer
 /// there (and only there), so an installed GStreamer is never mixed in.
 /// Must run before `gst::init`.
 fn use_bundled_gstreamer() {
@@ -74,7 +79,7 @@ fn use_bundled_gstreamer() {
     // Scan plugins in-process: no gst-plugin-scanner.exe to ship.
     std::env::set_var("GST_REGISTRY_FORK", "no");
     if let Ok(cache) = super::dirs::cache() {
-        let cache = cache.join("rdesk");
+        let cache = super::dirs::app(&cache);
         let _ = std::fs::create_dir_all(&cache);
         std::env::set_var("GST_REGISTRY_1_0", cache.join("gst-registry.bin"));
     }

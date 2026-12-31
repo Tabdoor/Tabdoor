@@ -7,8 +7,7 @@
 
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { LangSwitch } from '@/components/LangSwitch';
-import { Logo } from '@/components/Logo';
+import { PublicHeader } from '@/components/PublicHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -16,10 +15,10 @@ import { api } from '@/lib/api';
 import { type Lang, type Translate, useLang } from '@/lib/i18n';
 
 const MIN_PASSWORD = 10;
-const field = 'h-12 border-2 border-ink/80 text-base';
+const field = 'h-12 text-base';
 
 const EN = {
-  back: '← Back to log in',
+  back: 'Back to log in',
   email: 'Email',
   newPassword: 'New password',
   ruleLen: 'At least {n} characters.',
@@ -54,7 +53,7 @@ const EN = {
 type Key = keyof typeof EN;
 
 const ZH: Partial<Record<Key, string>> = {
-  back: '← 返回登录',
+  back: '返回登录',
   email: '邮箱',
   newPassword: '新密码',
   ruleLen: '至少 {n} 个字符。',
@@ -88,7 +87,7 @@ const ZH: Partial<Record<Key, string>> = {
 };
 
 const RU: Partial<Record<Key, string>> = {
-  back: '← Ко входу',
+  back: 'Ко входу',
   email: 'Email',
   newPassword: 'Новый пароль',
   ruleLen: 'Не короче {n} символов.',
@@ -132,26 +131,17 @@ function useFragmentToken() {
 
 function Shell({ lang, setLang, t, title, h1, h2, lede, children }: { lang: Lang; setLang: (l: Lang) => void; t: Translate<Key>; title: string; h1: string; h2: string; lede?: ReactNode; children?: ReactNode }) {
   useEffect(() => {
-    document.title = `${title} · rdesk`;
+    document.title = `${title} · Tabdoor`;
   }, [title]);
   return (
     <div className="flex min-h-svh flex-col bg-background px-5 pt-4 pb-5 sm:px-10 sm:py-6">
-      <header className="flex items-center gap-4">
-        <Link to="/" className="w-fit" aria-label="rdesk home">
-          <Logo />
-        </Link>
-        <span className="flex-1" />
-        <LangSwitch lang={lang} onChange={setLang} />
-        <Link to="/login" className="kicker hidden text-ink-muted hover:text-ink sm:inline">
-          {t('back')}
-        </Link>
-      </header>
+      <PublicHeader lang={lang} setLang={setLang} />
       <main className="mx-auto grid w-full max-w-[420px] flex-1 content-center gap-6 py-8 sm:gap-7">
-        <div className="grid gap-2.5">
-          <h1 className="display text-[52px] [word-break:keep-all] sm:text-7xl">
-            {h1} <span className="mark">{h2}</span>
+        <div className="grid gap-1.5">
+          <h1 className="display text-[32px] [word-break:keep-all] sm:text-[36px]">
+            {h1} {h2}
           </h1>
-          {lede && <p className="text-ink-muted">{lede}</p>}
+          {lede && <p className="text-[15px] text-ink-muted">{lede}</p>}
         </div>
         {children}
       </main>
@@ -166,7 +156,7 @@ const Alert = ({ children }: { children: ReactNode }) => (
 );
 
 const Note = ({ children }: { children: ReactNode }) => (
-  <p role="status" className="border-l-4 border-tally pl-3 text-sm">
+  <p role="status" className="rounded-lg bg-tally/20 px-3 py-2.5 text-sm">
     {children}
   </p>
 );
@@ -184,7 +174,7 @@ export function ForgotPassword() {
     setBusy(true);
     setError('');
     try {
-      await api('POST', '/api/password-reset', { email });
+      await api('POST', '/api/password-reset', { email, lang });
       setSent(email.trim());
     } catch (err) {
       setError((err as Error).message);
@@ -200,7 +190,7 @@ export function ForgotPassword() {
       ) : (
         <form onSubmit={submit} className="grid gap-4">
           <div className="grid gap-2">
-            <Label htmlFor="email" className="kicker text-ink-muted">
+            <Label htmlFor="email" className="text-[13px] font-semibold">
               {t('email')}
             </Label>
             <Input id="email" type="email" autoComplete="email" required autoFocus className={field} value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -211,6 +201,11 @@ export function ForgotPassword() {
           </Button>
         </form>
       )}
+      <p className="text-sm">
+        <Link to="/login" className="font-semibold text-ink underline decoration-tally decoration-2 underline-offset-4">
+          {t('back')}
+        </Link>
+      </p>
     </Shell>
   );
 }
@@ -251,7 +246,7 @@ export function ResetPassword() {
       ) : (
         <form onSubmit={submit} className="grid gap-4">
           <div className="grid gap-2">
-            <Label htmlFor="password" className="kicker text-ink-muted">
+            <Label htmlFor="password" className="text-[13px] font-semibold">
               {t('newPassword')}
             </Label>
             <Input
