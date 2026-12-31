@@ -83,7 +83,6 @@ jobs:
       - name: Sign the update manifest
         shell: bash
         env:
-          # The second is the old name of the secret, for repositories that still use it.
           TABDOOR_UPDATE_KEY: ${{ secrets.TABDOOR_UPDATE_KEY }}
         run: |
           if [ -z "$TABDOOR_UPDATE_KEY" ]; then echo "No TABDOOR_UPDATE_KEY secret: no update manifest"; exit 0; fi

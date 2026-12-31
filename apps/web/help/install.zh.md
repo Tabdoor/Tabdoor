@@ -52,7 +52,6 @@ tabdoor-agent status
 - 在 Linux 上，用安装 agent 的那个用户运行，或者加 `sudo`。
 - 如果 agent 没在运行，先看它提示的日志，再运行 `tabdoor-agent check`。它会加载所有视频组件，并列出缺少的部分。
 - 如果提示没有这个命令，说明 agent 版本较旧。重新运行一次安装命令即可，桌面不会变。
-- 那台机器上的命令叫 `rdesk-agent`？这是服务改名为 Tabdoor 之前的旧名字，用法相同，也会照常自动更新。想换成新名字，再运行一次安装命令即可，桌面、链接和设置都会保留。
 
 ## 重启 agent {#restart}
 

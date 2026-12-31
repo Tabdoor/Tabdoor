@@ -114,9 +114,6 @@ $StagePlugins = Join-Path $Stage 'lib\gstreamer-1.0'
 New-Item -ItemType Directory -Force $StagePlugins | Out-Null
 try {
     Copy-Item (Join-Path $Root 'agent\target\release\tabdoor-agent.exe') $Stage
-    # Agents from before the rename to Tabdoor accept an update only if it has
-    # this name (OLD_EXE in agent/src/update.rs).
-    Copy-Item (Join-Path $Root 'agent\target\release\tabdoor-agent.exe') (Join-Path $Stage 'rdesk-agent.exe')
     Copy-Item (Join-Path $Root 'deploy\windows\install.ps1') $Stage
 
     Write-Host '==> Virtual Display Driver'

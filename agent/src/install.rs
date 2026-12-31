@@ -166,9 +166,6 @@ fn run(uninstall: Option<Uninstall>, o: Opts) -> Result<()> {
 
 #[cfg(target_os = "macos")]
 pub const LABEL: &str = "com.tabdoor.agent";
-/// Its name before the rename to Tabdoor.
-#[cfg(target_os = "macos")]
-pub const OLD_LABEL: &str = "com.rdesk.agent";
 
 #[cfg(target_os = "macos")]
 fn run(uninstall: Option<Uninstall>, o: Opts) -> Result<()> {
@@ -189,21 +186,6 @@ fn run(uninstall: Option<Uninstall>, o: Opts) -> Result<()> {
     let domain = format!("gui/{}", unsafe { libc_getuid() });
     // Stop a running copy (fine if there is none).
     let _ = Command::new("launchctl").args(["bootout", &format!("{domain}/{LABEL}")]).output();
-
-    // An install from before the rename to Tabdoor: remove it, except for its
-    // settings (device id, key and account), which move to the new folder.
-    let _ = Command::new("launchctl").args(["bootout", &format!("{domain}/{OLD_LABEL}")]).output();
-    let support = home.join("Library/Application Support");
-    let old = |p: &str| home.join(p).join(crate::platform::dirs::OLD_APP);
-    let _ = std::fs::remove_file(home.join(format!("Library/LaunchAgents/{OLD_LABEL}.plist")));
-    for d in [old("Library/Application Support").join("agent"), old("Library/Caches"), old("Library/Logs")] {
-        let _ = std::fs::remove_dir_all(d);
-    }
-    let (from, to) = (old("Library/Application Support").join("prod.json"), support.join(crate::platform::dirs::APP).join("prod.json"));
-    if from.exists() && !to.exists() {
-        std::fs::create_dir_all(to.parent().unwrap())?;
-        std::fs::rename(&from, &to).context("take over the settings")?;
-    }
 
     if let Some(u) = uninstall {
         let _ = std::fs::remove_file(&plist);

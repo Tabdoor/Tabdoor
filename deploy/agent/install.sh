@@ -62,16 +62,12 @@ done
 [[ $EUID -eq 0 ]] || { echo "run as root (sudo)" >&2; exit 1; }
 [[ $PURGE -eq 0 || $UNINSTALL -eq 1 ]] || { echo "--purge goes with --uninstall" >&2; exit 2; }
 
-# Before the rename to Tabdoor everything below was called rdesk (rdesk-agent,
-# ~/.config/rdesk, ...). Installing moves such an install over, keeping its
-# device id and key; uninstalling removes either.
-OLD=rdesk
 UNITS=/etc/systemd/system
 
-# Whom it's installed for, under either name: each has a drop-in folder.
+# Whom it's installed for: each has a drop-in folder.
 installed_users() {
   local d
-  for d in "$UNITS"/{tabdoor,$OLD}-agent@*.service.d; do
+  for d in "$UNITS"/tabdoor-agent@*.service.d; do
     [[ -d "$d" ]] || continue
     d="${d##*-agent@}"
     echo "${d%.service.d}"
@@ -113,10 +109,9 @@ DESKTOP_DIR="/usr/local/lib/tabdoor"
 # A running tray icon (from an earlier install) uses the old binary; stop it.
 stop_tray() { pkill -u "$USER_NAME" -f "^/usr/local/bin/$1-agent( --profile [a-z0-9-]+)? tray\$" 2>/dev/null || true; }
 
-# Remove $USER_NAME's install under the name $1 (tabdoor or $OLD): service,
-# tray icon, caches and staged updates, but not the settings.
+# Remove $USER_NAME's install: service, tray icon, caches and staged updates, but not the settings.
 remove_install() {
-  local app="$1"
+  local app=tabdoor
   systemctl disable --now "$app-agent@$USER_NAME.service" "$app-desktop@$USER_NAME.service" 2>/dev/null || true
   rm -rf "$UNITS/$app-agent@$USER_NAME.service.d"
   rm -f "/etc/polkit-1/rules.d/50-$app-desktop-$USER_NAME.rules"
@@ -136,29 +131,25 @@ remove_install() {
 
 # Only this install's settings: a developer's other profiles live there too.
 remove_settings() {
-  rm -f "$HOME_DIR/.config/$1/prod.json" "$HOME_DIR/.config/$1/service-ca.crt"
-  rmdir "$HOME_DIR/.config/$1" 2>/dev/null || true
+  rm -f "$HOME_DIR/.config/tabdoor/prod.json" "$HOME_DIR/.config/tabdoor/service-ca.crt"
+  rmdir "$HOME_DIR/.config/tabdoor" 2>/dev/null || true
 }
 
 if [[ $UNINSTALL -eq 1 ]]; then
   echo "==> Removing the Tabdoor agent for $USER_NAME"
-  remove_install tabdoor
-  remove_install "$OLD"
+  remove_install
   if [[ -z "$(installed_users)" ]]; then
     rm -f "$SAVER_DEFAULTS_DIR/xfce4-screensaver.xml"
     rm -rf "$DESKTOP_DIR"
   fi
   systemctl daemon-reload
-  KEPT=()
-  for app in tabdoor "$OLD"; do
-    [[ $PURGE -eq 0 ]] || remove_settings "$app"
-    [[ ! -f "$HOME_DIR/.config/$app/prod.json" ]] || KEPT+=("$HOME_DIR/.config/$app/prod.json")
-  done
+  SETTINGS="$HOME_DIR/.config/tabdoor/prod.json"
   if [[ $PURGE -eq 1 ]]; then
+    remove_settings
     echo "Removed, with the device id and key."
-  elif [[ ${#KEPT[@]} -gt 0 ]]; then
-    echo "Removed. The device id and key are kept in ${KEPT[*]}, for installing again"
-    echo "(to delete them too: uninstall with --purge, or rm ${KEPT[*]})."
+  elif [[ -f "$SETTINGS" ]]; then
+    echo "Removed. The device id and key are kept in $SETTINGS, for installing again"
+    echo "(to delete them too: uninstall with --purge, or rm $SETTINGS)."
   else
     echo "Removed."
   fi
@@ -170,9 +161,6 @@ if [[ -n "$CA_FILE" ]]; then
   [[ -f "$CA_FILE" ]] || { echo "--ca-file: no such file: $CA_FILE (download it: curl -o tabdoor-ca.crt http://<domain>/tabdoor-ca.crt)" >&2; exit 1; }
   grep -q -- '-----BEGIN CERTIFICATE-----' "$CA_FILE" || { echo "--ca-file: not a PEM certificate: $CA_FILE" >&2; exit 1; }
 fi
-
-# An install from before the rename: a virtual desktop it set up is kept.
-[[ ! -f "$UNITS/$OLD-agent@$USER_NAME.service.d/desktop.conf" ]] || DESKTOP=1
 
 echo "==> Installing runtime packages"
 export DEBIAN_FRONTEND=noninteractive
@@ -248,18 +236,6 @@ fi
 # Updates the agent staged itself (src/update.rs): the build installed now
 # replaces them, and the agent fetches newer ones again.
 rm -rf "$HOME_DIR/.local/share/tabdoor/updates"
-# Take over the settings of an install from before the rename, then remove the
-# rest of it: two agents with one device id would push each other offline.
-if [[ -f "$HOME_DIR/.config/$OLD/prod.json" && ! -f "$HOME_DIR/.config/tabdoor/prod.json" ]]; then
-  echo "==> Taking over the device id and key from ~/.config/$OLD"
-  sudo -u "$USER_NAME" cp -p "$HOME_DIR/.config/$OLD/prod.json" "$HOME_DIR/.config/tabdoor/prod.json"
-  remove_settings "$OLD"
-fi
-remove_install "$OLD"
-# The virtual desktop is on :0, which only one of the two can have.
-[[ $DESKTOP -eq 0 ]] || systemctl disable --now "$OLD-xorg.service" 2>/dev/null || true
-OTHERS="$(compgen -G "$UNITS/$OLD-agent@*.service.d" | sed 's/.*@//; s/\.service\.d$//' | tr '\n' ' ' || true)"
-[[ -z "$OTHERS" ]] || echo "Also installed under its old name for: $OTHERS(run this with --user <name> for each to move it over)"
 # Installs always use the "prod" profile, never a developer's "dev" config.
 AGENT=(sudo -u "$USER_NAME" HOME="$HOME_DIR" /usr/local/bin/tabdoor-agent --profile prod)
 CA_ARG=()

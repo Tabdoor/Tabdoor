@@ -15,6 +15,6 @@ const sid = '00000000-0000-4000-8000-000000000001';
 const sessionKey = Buffer.alloc(32, 9).toString('base64url');
 const now = 1_800_000_000;
 const body = Buffer.from(JSON.stringify({ v: 1, d: deviceId, s: sid, k: sessionKey, e: now + 120, u: 'user@example.com' })).toString('base64url');
-const sig = sign(null, Buffer.from(`rdesk-pass-v1.${body}`), privateKey).toString('base64url');
+const sig = sign(null, Buffer.from(`tabdoor-pass-v1.${body}`), privateKey).toString('base64url');
 
 console.log(JSON.stringify({ serverKey, deviceId, sid, now, pass: `${body}.${sig}`, sessionKey, user: 'user@example.com' }, null, 2));

@@ -59,22 +59,6 @@ class AuthTest {
         assertEquals(v("user"), p.user)
     }
 
-    /** The same pass signed with either name: servers switch after the agents. */
-    @Test
-    fun passSignedUnderEitherNameVerifies() {
-        val now = vector["now"]!!.jsonPrimitive.long
-        val seed = ByteArray(32) { (it + 1).toByte() } // the vector's test key
-        val body = v("pass").substringBefore('.')
-        for (context in listOf("tabdoor-pass-v1.", "rdesk-pass-v1.")) {
-            val signer = org.bouncycastle.crypto.signers.Ed25519Signer()
-            signer.init(true, org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters(seed, 0))
-            val signed = "$context$body".toByteArray()
-            signer.update(signed, 0, signed.size)
-            val pass = "$body.${Auth.b64(signer.generateSignature())}"
-            assertEquals(v("user"), Auth.verifyPass(v("serverKey"), pass, v("deviceId"), v("sid"), now).user)
-        }
-    }
-
     @Test
     fun passChecks() {
         val now = vector["now"]!!.jsonPrimitive.long
