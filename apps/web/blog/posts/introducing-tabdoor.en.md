@@ -58,4 +58,4 @@ We'd rather you hear it from us:
 
 It takes about a minute from sign-up to a desktop in your browser. [Create a free account](/signup), add a desktop, and paste one command on your server.
 
-If something is confusing or missing, tell us on [GitHub](https://github.com/Nearpane/nearpane). We read everything, and the beta is exactly the time to change things.
+If something is confusing or missing, tell us on [GitHub](https://github.com/Tabdoor/Tabdoor). We read everything, and the beta is exactly the time to change things.

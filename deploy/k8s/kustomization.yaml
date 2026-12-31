@@ -35,8 +35,8 @@ secretGenerator:
 # (see the README); or push the images to your own registry and name it here.
 images:
   - name: rdesk-api
-    newName: ghcr.io/nearpane/rdesk-api
+    newName: ghcr.io/tabdoor/rdesk-api
     newTag: latest
   - name: rdesk-web
-    newName: ghcr.io/nearpane/rdesk-web
+    newName: ghcr.io/tabdoor/rdesk-web
     newTag: latest

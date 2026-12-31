@@ -116,8 +116,8 @@ jobs:
           cat > /tmp/overlay/kustomization.yaml <<'YAML'
           resources: [base]
           images:
-            - { name: ghcr.io/nearpane/rdesk-api, newName: rdesk-api, newTag: ci }
-            - { name: ghcr.io/nearpane/rdesk-web, newName: rdesk-web, newTag: ci }
+            - { name: ghcr.io/tabdoor/rdesk-api, newName: rdesk-api, newTag: ci }
+            - { name: ghcr.io/tabdoor/rdesk-web, newName: rdesk-web, newTag: ci }
           YAML
           kubectl apply -k /tmp/overlay
           kubectl -n rdesk rollout status statefulset/postgres --timeout=300s

@@ -3,7 +3,7 @@
 
 import { planLink } from '@/lib/offer';
 
-export const REPO = 'https://github.com/Nearpane/nearpane';
+export const REPO = 'https://github.com/Tabdoor/Tabdoor';
 // Served by the API (server: updates/install-script.ts), on whatever domain this is.
 // Prerendering (src/prerender.tsx) has no address of its own: the build's public one.
 export const INSTALL = `curl -fsSL ${typeof location === 'undefined' ? __RDESK_SITE_URL__ : location.origin}/install.sh | sudo bash`;

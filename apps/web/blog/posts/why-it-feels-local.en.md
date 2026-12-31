@@ -45,10 +45,10 @@ The numbers are made up. `net` runs from capture until the data reaches your bro
 
 Two caveats. It doesn't include the time your click takes to reach the server, so look at the RTT next to it as well. And we line up the two clocks by assuming both directions are equally fast, so if yours aren't, the number will be off.
 
-The scripts we use to compare changes are in the `bench` folder of [the repo](https://github.com/Nearpane/nearpane). They can fake all sorts of bad networks, if you want to play with that.
+The scripts we use to compare changes are in the `bench` folder of [the repo](https://github.com/Tabdoor/Tabdoor). They can fake all sorts of bad networks, if you want to play with that.
 
 ## The rest is distance
 
 If your server is across an ocean, a click takes as long as it takes, and we can't do anything about that. If you get to choose, a closer data centre will do more for you than any setting. If you don't, try "Less delay" in the connection menu. The picture gets a bit softer.
 
-If you haven't used Tabdoor, you can [sign up](/signup) and run one command on your server to try it. It's free during the beta. And if something feels slow, paste those numbers into an issue on [GitHub](https://github.com/Nearpane/nearpane) so we know where to start looking.
+If you haven't used Tabdoor, you can [sign up](/signup) and run one command on your server to try it. It's free during the beta. And if something feels slow, paste those numbers into an issue on [GitHub](https://github.com/Tabdoor/Tabdoor) so we know where to start looking.
