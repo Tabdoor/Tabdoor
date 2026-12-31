@@ -22,7 +22,7 @@ const sitemap = await get(`${site}/sitemap.xml`);
 const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1].trim()).filter((u) => u.startsWith(`${site}/`) || u === site);
 if (!urls.length) fail(`${site}/sitemap.xml lists no pages: was the web image built with TABDOOR_SITE_URL?`);
 
-const res = await fetch('https://api.indexnow.org/indexnow', {
+const res = await request('https://api.indexnow.org/indexnow', {
   method: 'POST',
   headers: { 'content-type': 'application/json; charset=utf-8' },
   body: JSON.stringify({ host: new URL(site).host, key, keyLocation, urlList: urls }),
@@ -32,9 +32,26 @@ if (res.status !== 200 && res.status !== 202) fail(`IndexNow answered ${res.stat
 console.log(`IndexNow: sent ${urls.length} pages (${res.status})`);
 
 async function get(url) {
-  const res = await fetch(url, { redirect: 'follow' });
+  const res = await request(url);
   if (!res.ok) fail(`${url}: HTTP ${res.status}`);
   return res.text();
+}
+
+/** fetch, tried again when there's no answer or a 5xx: this runs right after a deploy, while the site may still be switching over. */
+async function request(url, init) {
+  for (let left = 5; ; left--) {
+    let why;
+    try {
+      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
+      if (res.status < 500 || !left) return res;
+      why = `HTTP ${res.status}`;
+    } catch (e) {
+      why = e.cause?.message || e.message;
+      if (!left) fail(`${url}: ${why}`);
+    }
+    console.error(`${url}: ${why}, trying again in 5 s`);
+    await new Promise((done) => setTimeout(done, 5000));
+  }
 }
 
 function fail(msg) {
