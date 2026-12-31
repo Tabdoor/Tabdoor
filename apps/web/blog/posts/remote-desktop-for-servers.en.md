@@ -2,7 +2,7 @@
 title: VNC, RDP, remote support apps or Tabdoor: what to use for a server
 description: Four ways to see a Linux server's screen, compared honestly: what each one needs, what it's good at, and where Tabdoor fits, including what it doesn't do yet.
 date: 2026-12-10
-updated: 2026-12-29
+updated: 2026-12-31
 category: guide
 cover: compare
 ---
@@ -15,7 +15,7 @@ Here's how the common options compare when the machine is a **server**: a VPS, a
 
 | | Open port on the server | Install on your computer | Works in a browser | End-to-end encrypted |
 |---|---|---|---|---|
-| VNC | Yes, or an SSH tunnel | A VNC client | Only with an extra web gateway | Depends on setup |
+| VNC | Yes, or an SSH tunnel | A VNC client | [Only with an extra web gateway](/blog/tabdoor-vs-guacamole/) | Depends on setup |
 | RDP / xrdp | Yes, or an SSH tunnel | An RDP client | Only with an extra web gateway | Encrypted to the server |
 | Remote support apps | No | Their app, on both ends | Sometimes | Depends on vendor |
 | Tabdoor | No | Nothing | Yes | Yes |

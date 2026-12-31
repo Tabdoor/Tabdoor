@@ -2,7 +2,7 @@
 title: VNC、RDP、远程协助软件还是 Tabdoor：服务器该用哪个
 description: 看 Linux 服务器屏幕的四种办法，老老实实比一比：各自需要什么、擅长什么，Tabdoor 适合哪里，以及它暂时还做不到什么。
 date: 2026-12-10
-updated: 2026-12-29
+updated: 2026-12-31
 category: guide
 cover: compare
 ---
@@ -15,7 +15,7 @@ cover: compare
 
 | | 服务器要开端口 | 你的电脑要装 | 能在浏览器里用 | 端到端加密 |
 |---|---|---|---|---|
-| VNC | 要，或者建 SSH 隧道 | VNC 客户端 | 需要另搭网页网关 | 看配置 |
+| VNC | 要，或者建 SSH 隧道 | VNC 客户端 | [需要另搭网页网关](/zh/blog/tabdoor-vs-guacamole/) | 看配置 |
 | RDP / xrdp | 要，或者建 SSH 隧道 | RDP 客户端 | 需要另搭网页网关 | 加密到服务器 |
 | 远程协助软件 | 不用 | 两端都装它的应用 | 有时可以 | 看厂商 |
 | Tabdoor | 不用 | 什么都不用 | 可以 | 是 |
