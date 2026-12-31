@@ -1228,14 +1228,15 @@ impl Agent<'_> {
 
     /// The transport a new session gets: the one chosen on the dashboard or the
     /// command line, unless it failed for them. The one place that decides.
-    fn transport_for(&self, sid: &str) -> Transport {
+    fn transport_for(&mut self, sid: &str) -> Transport {
         if self.opts.transport == Transport::Str0m {
             if let Some(why) = self.fallback.why(&self.fallback_id(&self.sessions[sid].who), unix_now()) {
                 tracing::info!("[{sid}] webrtcbin instead of str0m, which failed for {} before ({why})", self.sessions[sid].who);
                 return Transport::Webrtcbin;
             }
-            if self.fallback.once(&self.fallback_id(&self.sessions[sid].who), unix_now()) {
-                tracing::info!("[{sid}] webrtcbin for this session: str0m worked for {} until a moment ago, and now doesn't get through", self.sessions[sid].who);
+            let id = self.fallback_id(&self.sessions[sid].who);
+            if self.fallback.once(&id, unix_now()) {
+                tracing::info!("[{sid}] webrtcbin for this session: str0m just didn't reach {}, which may be the relay or the network", self.sessions[sid].who);
                 return Transport::Webrtcbin;
             }
         }

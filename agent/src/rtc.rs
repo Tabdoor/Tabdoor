@@ -1416,7 +1416,9 @@ mod tests {
         for i in 0..30 {
             let f = Arc::new(Frame { data: unit(true).data.iter().copied().chain(vec![0x55; 30_000]).collect(), rtp: i * 3000, key: true });
             feed.push(&f);
-            client.step();
+            // Not all at once: on a busy machine some would wait too long, and
+            // those are left out.
+            client.until("a frame", |c| c.frames.len() + 2 > i as usize);
         }
         client.until("frames", |c| c.frames.len() >= 28);
         client.until("the path in the log", |_| peer.shared.stats.lock().unwrap().path.is_some());

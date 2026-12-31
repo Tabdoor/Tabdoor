@@ -129,10 +129,10 @@ impl Fallback {
         self.saved.entries.get(who).filter(|e| now < e.until && e.until - now <= e.secs).map(|e| e.why.as_str())
     }
 
-    /// Whether `who` gets webrtcbin for just the next session: something is in
-    /// the way, and it was str0m that tried last.
-    pub fn once(&self, who: &str, now: u64) -> bool {
-        self.outages.get(who).is_some_and(|o| o.lasts(now) && o.str0m_tried)
+    /// Whether `who` gets webrtcbin for just this session: something is in the
+    /// way, and it was str0m that tried last. The one after gets str0m again.
+    pub fn once(&mut self, who: &str, now: u64) -> bool {
+        self.outages.get_mut(who).is_some_and(|o| o.lasts(now) && std::mem::take(&mut o.str0m_tried))
     }
 
     /// A session on str0m ended, which began at `began`. Returns for how long
@@ -285,6 +285,8 @@ mod tests {
         assert!(!f.once("a", T + 1));
         assert_eq!(f.ended("a", T + 1, Unreached, "x", T + 13), None);
         assert!(f.once("a", T + 15));
+        // Only that one session, not whoever comes while it lasts.
+        assert!(!f.once("a", T + 16));
         assert!(!f.webrtcbin_ended("a", T + 15, Unreached, T + 35));
         assert!(!f.once("a", T + 39));
         assert_eq!(f.ended("a", T + 39, Unreached, "x", T + 51), None);
