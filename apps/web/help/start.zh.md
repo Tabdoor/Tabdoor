@@ -1,5 +1,6 @@
 ---
 title: 快速开始
+seo: 在浏览器里打开 Linux 或 Windows 桌面 · Tabdoor
 description: Tabdoor 是什么，你的机器需要什么条件，怎么把它的桌面放进浏览器标签页。
 ---
 

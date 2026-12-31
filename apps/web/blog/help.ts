@@ -9,7 +9,8 @@
 // Unlike the blog, the help center is in every build: self-hosted services
 // need it too.
 //
-// Each file has `title` and `description` front matter; its articles are
+// Each file has `title` and `description` front matter, and `seo`: the whole
+// <title>, in the words people search for. Its articles are
 // `## Heading {#id}`. The ids are stable anchors, the same in every language:
 // links to /help#<id>, from when this was one page, are sent on to their topic.
 //
@@ -49,21 +50,21 @@ const MOVED: Record<string, [topic: string, id: string]> = {
 
 const UI = {
   en: {
-    title: 'Tabdoor help center', kick: 'Help', kicker: 'Guides and fixes', h1a: 'How can we', h1b: 'help?',
+    title: 'Tabdoor help center', seo: 'Tabdoor help: install, connect and fix your remote desktop', kick: 'Help', kicker: 'Guides and fixes', h1a: 'How can we', h1b: 'help?',
     lede: 'Install the agent, connect to your desktop, and fix what gets in the way.',
     search: 'Search help', ph: 'Try “offline”, “clipboard” or “Mac”', none: 'Nothing matches. Try another word, or browse the topics below.',
     stuckT: 'Still stuck?', stuckD: 'Tell us what you tried and what you saw. Bugs and questions are both welcome.', ask: 'Ask on GitHub',
     crumb: 'Where you are', toc: 'On this page', topics: 'All topics', next: 'Up next', copy: 'Copy', copied: 'Copied', pricing: 'See plans and prices',
   },
   zh: {
-    title: 'Tabdoor 帮助中心', kick: '帮助', kicker: '使用指南与问题排查', h1a: '需要什么', h1b: '帮助？',
+    title: 'Tabdoor 帮助中心', seo: 'Tabdoor 帮助中心：远程桌面的安装、连接和问题排查', kick: '帮助', kicker: '使用指南与问题排查', h1a: '需要什么', h1b: '帮助？',
     lede: '安装 agent，连上桌面，遇到问题时把它解决掉。',
     search: '搜索帮助', ph: '试试“离线”“剪贴板”或“Mac”', none: '没有找到。换个词试试，或者看看下面的主题。',
     stuckT: '还是没解决？', stuckD: '告诉我们你试过什么、看到了什么。报告问题和提问都欢迎。', ask: '去 GitHub 提问',
     crumb: '位置', toc: '本页内容', topics: '所有主题', next: '接着看', copy: '复制', copied: '已复制', pricing: '查看套餐和价格',
   },
   ru: {
-    title: 'Справочный центр Tabdoor', kick: 'Помощь', kicker: 'Руководства и решения', h1a: 'Чем вам', h1b: 'помочь?',
+    title: 'Справочный центр Tabdoor', seo: 'Справка Tabdoor: установка, подключение, решение проблем', kick: 'Помощь', kicker: 'Руководства и решения', h1a: 'Чем вам', h1b: 'помочь?',
     lede: 'Установите агент, подключитесь к рабочему столу и устраните то, что мешает.',
     search: 'Поиск по справке', ph: 'Например, «не в сети», «буфер» или «Mac»', none: 'Ничего не найдено. Попробуйте другое слово или выберите тему ниже.',
     stuckT: 'Не получилось?', stuckD: 'Расскажите, что вы пробовали и что увидели. Пишите и об ошибках, и с вопросами.', ask: 'Спросить на GitHub',
@@ -76,6 +77,8 @@ interface Topic {
   lang: Lang;
   art: Scene;
   title: string;
+  /** The page's <title>; `title` is its heading. */
+  seo: string;
   description: string;
   html: string;
   articles: { id: string; title: string; text: string }[];
@@ -86,7 +89,7 @@ const plain = (html: string) =>
 
 function readTopic(t: (typeof TOPICS)[number], lang: Lang, hosted: boolean, site: string): Topic {
   const file = `${t.id}.${lang}.md`;
-  const { meta, body } = frontMatter(readFileSync(join(HELP, file), 'utf8'), `help/${file}`, ['title', 'description']);
+  const { meta, body } = frontMatter(readFileSync(join(HELP, file), 'utf8'), `help/${file}`, ['title', 'seo', 'description']);
   const md = body
     .replace(/\{\{#hosted\}\}([\s\S]*?)\{\{\/hosted\}\}/g, hosted ? '$1' : '')
     .replace(/\{\{#selfhosted\}\}([\s\S]*?)\{\{\/selfhosted\}\}/g, hosted ? '' : '$1');
@@ -117,6 +120,7 @@ function readTopic(t: (typeof TOPICS)[number], lang: Lang, hosted: boolean, site
     ...t,
     lang,
     title: set(meta.title),
+    seo: meta.seo,
     description: set(meta.description),
     html,
     articles: heads.map((h, i) => ({ id: h.id, title: h.title, text: plain(parts[i + 1]) })),
@@ -241,8 +245,8 @@ export function helpPages(langs: readonly Lang[], hosted: boolean, site: string)
   return langs.flatMap((lang, i) => {
     const ui = UI[lang];
     return [
-      { lang, title: ui.title, description: ui.lede, body: indexBody(lang, all[i], hosted) },
-      ...all[i].map((t) => ({ lang, topic: t.id, title: `${t.title} · ${ui.title}`, description: t.description, body: topicBody(t, all[i]) })),
+      { lang, title: ui.seo, description: ui.lede, body: indexBody(lang, all[i], hosted) },
+      ...all[i].map((t) => ({ lang, topic: t.id, title: t.seo, description: t.description, body: topicBody(t, all[i]) })),
     ];
   });
 }
