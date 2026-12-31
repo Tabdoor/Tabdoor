@@ -58,4 +58,4 @@ Tabdoor 同时**以 AGPLv3 开源**。如果你更想全部自己部署，也可
 
 从注册到在浏览器里看到桌面，大约一分钟。[免费注册](/signup)，添加一台桌面，在服务器上粘贴一条命令。
 
-有哪里看不懂、缺了什么，欢迎在 [GitHub](https://github.com/Nearpane/nearpane) 上告诉我们。每条我们都会看，测试期正是改东西的时候。
+有哪里看不懂、缺了什么，欢迎在 [GitHub](https://github.com/Tabdoor/Tabdoor) 上告诉我们。每条我们都会看，测试期正是改东西的时候。

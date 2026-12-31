@@ -495,7 +495,7 @@ By hand: every successful build of `main` is published to the **nightly** releas
 all a machine needs:
 
 ```bash
-gh release download nightly -R Nearpane/nearpane -p tabdoor-agent-linux-x86_64   # or the release page
+gh release download nightly -R Tabdoor/Tabdoor -p tabdoor-agent-linux-x86_64   # or the release page
 chmod +x tabdoor-agent-linux-x86_64
 sudo ./tabdoor-agent-linux-x86_64 install --desktop
 ```

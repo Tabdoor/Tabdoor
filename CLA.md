@@ -1,7 +1,7 @@
 # Contributor License Agreement
 
 This agreement is between you and the maintainer of the Tabdoor project (the
-owner of the github.com/Nearpane organization, and whoever takes the project
+owner of the github.com/Tabdoor organization, and whoever takes the project
 over from them; "the maintainer"). It covers everything you submit to the
 project: pull requests, patches, documentation, translations and other
 material ("contributions").
