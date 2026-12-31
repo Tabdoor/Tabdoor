@@ -314,23 +314,15 @@ fn package() -> Option<PathBuf> {
 /// driver runs as LOCAL SERVICE.
 fn own_dir() -> PathBuf {
     let data = PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into()));
-    // A driver installed before the rename to Tabdoor stays where it is: its
-    // settings folder is recorded in the registry.
-    let old = data.join("rdesk-display");
-    if old.join(OLD_MARK).is_file() {
-        return old;
-    }
     data.join("tabdoor-display")
 }
 
 /// The file in it that says we installed the driver.
 const MARK: &str = "installed-by-tabdoor";
-const OLD_MARK: &str = "installed-by-rdesk";
 
 /// Tabdoor installed the driver (so it removes it again).
 fn ours() -> bool {
-    let dir = own_dir();
-    [MARK, OLD_MARK].iter().any(|m| dir.join(m).is_file())
+    own_dir().join(MARK).is_file()
 }
 
 /// Install the driver from the package, unless the machine has it already.

@@ -53,8 +53,8 @@ object Auth {
     /** How long past its expiry a pass is still taken (clock differences). */
     private const val PASS_SKEW_S = 60L
 
-    /** What a pass's signature starts with; the second until every server signs with the first. */
-    private val PASS_CONTEXTS = listOf("tabdoor-pass-v1.", "rdesk-pass-v1.")
+    /** What a pass's signature covers before its body. */
+    private const val PASS_CONTEXT = "tabdoor-pass-v1."
 
     /**
      * Check a pass: signed by [serverKey] (raw Ed25519, base64url), for this
@@ -67,14 +67,11 @@ object Auth {
         val sigB64 = pass.substring(dot + 1)
         val key = unb64(serverKey)?.takeIf { it.size == 32 } ?: throw PassError("bad server key")
         val sig = unb64(sigB64) ?: throw PassError("malformed pass")
-        val signedBy = { context: String ->
-            val signer = Ed25519Signer()
-            signer.init(false, Ed25519PublicKeyParameters(key, 0))
-            val signed = "$context$bodyB64".toByteArray(Charsets.UTF_8)
-            signer.update(signed, 0, signed.size)
-            signer.verifySignature(sig)
-        }
-        if (sig.size != 64 || PASS_CONTEXTS.none(signedBy)) throw PassError("bad signature")
+        val signer = Ed25519Signer()
+        signer.init(false, Ed25519PublicKeyParameters(key, 0))
+        val signed = "$PASS_CONTEXT$bodyB64".toByteArray(Charsets.UTF_8)
+        signer.update(signed, 0, signed.size)
+        if (sig.size != 64 || !signer.verifySignature(sig)) throw PassError("bad signature")
         val body = try {
             Json.parseToJsonElement(String(unb64(bodyB64) ?: throw PassError("malformed pass"), Charsets.UTF_8)).jsonObject
         } catch (e: PassError) {

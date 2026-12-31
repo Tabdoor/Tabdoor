@@ -250,18 +250,12 @@ mod linux {
         v
     }
 
-    /// The service's name, and the command's; the second is for installs from
-    /// before the rename to Tabdoor.
-    const NAMES: [&str; 2] = ["tabdoor-agent", "rdesk-agent"];
+    /// The service's name, and the command's.
+    const NAME: &str = "tabdoor-agent";
 
     /// The user in a drop-in folder's name, `tabdoor-agent@alice.service.d`.
     fn user_of(dropin: &str) -> Option<&str> {
-        NAMES.iter().find_map(|n| dropin.strip_prefix(n)?.strip_prefix('@')?.strip_suffix(".service.d"))
-    }
-
-    /// What the agent installed for `user` is called.
-    fn name_for(units: &Path, user: &str) -> &'static str {
-        NAMES.into_iter().find(|n| units.join(format!("{n}@{user}.service.d")).is_dir()).unwrap_or(NAMES[0])
+        dropin.strip_prefix(NAME)?.strip_prefix('@')?.strip_suffix(".service.d")
     }
 
     /// Root can't talk to the agent (its channel takes only its own user), so
@@ -303,14 +297,14 @@ mod linux {
     pub fn point_to_other_installs() {
         let others = installed_for(Path::new(UNITS));
         if !others.is_empty() {
-            println!("  It is installed for: {} (sudo {} status --user {})", others.join(", "), name_for(Path::new(UNITS), &others[0]), others[0]);
+            println!("  It is installed for: {} (sudo {} status --user {})", others.join(", "), NAME, others[0]);
         }
     }
 
     pub fn service() -> (Service, bool) {
         let user = me();
         let has_files = installed_for(Path::new(UNITS)).contains(&user);
-        let out = output("systemctl", &["show", &format!("{}@{user}.service", name_for(Path::new(UNITS), &user)), "-p", "ActiveState,UnitFileState"]);
+        let out = output("systemctl", &["show", &format!("{}@{user}.service", NAME), "-p", "ActiveState,UnitFileState"]);
         parse(has_files, &out.unwrap_or_default())
     }
 
@@ -329,7 +323,7 @@ mod linux {
 
     pub fn hints() -> Hints {
         let user = me();
-        let name = name_for(Path::new(UNITS), &user);
+        let name = NAME;
         let unit = format!("{name}@{user}");
         let which = if installed_for(Path::new(UNITS)).len() > 1 { format!(" --user {user}") } else { String::new() };
         Hints {
@@ -359,11 +353,10 @@ mod linux {
         #[test]
         fn finds_installs() {
             let dir = std::env::temp_dir().join(format!("tabdoor-status-test-{}", std::process::id()));
-            for d in ["tabdoor-agent@bob.service.d", "rdesk-agent@bob.service.d", "rdesk-agent@alice.service.d", "tabdoor-desktop@carol.service.d", "ssh.service.d"] {
+            for d in ["tabdoor-agent@bob.service.d", "tabdoor-agent@alice.service.d", "tabdoor-desktop@carol.service.d", "ssh.service.d"] {
                 std::fs::create_dir_all(dir.join(d)).unwrap();
             }
             assert_eq!(installed_for(&dir), ["alice", "bob"]);
-            assert_eq!(["alice", "bob", "dave"].map(|u| name_for(&dir, u)), ["rdesk-agent", "tabdoor-agent", "tabdoor-agent"]);
             std::fs::remove_dir_all(&dir).unwrap();
             assert!(installed_for(&dir).is_empty());
         }
@@ -372,7 +365,7 @@ mod linux {
 
 #[cfg(windows)]
 fn service() -> (Service, bool) {
-    let name = crate::platform::windows::service::service_name();
+    let name = crate::platform::windows::service::NAME;
     // The state's name isn't translated, unlike the labels around it.
     let Some(q) = output("sc.exe", &["query", name]) else { return (Service::NotInstalled, false) };
     let auto = output("sc.exe", &["qc", name]).is_some_and(|c| c.contains("AUTO_START"));
@@ -382,8 +375,7 @@ fn service() -> (Service, bool) {
 #[cfg(windows)]
 fn hints() -> Hints {
     // Not on PATH. `&` and quotes: for PowerShell.
-    use crate::platform::windows::service::{app_name, service_name};
-    let (app, name) = (app_name(), service_name());
+    let (app, name) = (crate::platform::dirs::APP, crate::platform::windows::service::NAME);
     let exe = format!(r#"& "$env:ProgramFiles\{app}\{name}.exe""#);
     Hints {
         link: format!("{exe} link   (as Administrator; keep it secret)"),

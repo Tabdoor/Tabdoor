@@ -195,23 +195,17 @@ fn socket_path(profile: &str) -> anyhow::Result<std::path::PathBuf> {
     Ok(crate::platform::dirs::app(&crate::platform::dirs::cache()?).join(name))
 }
 
-/// Where the tray looks, in order (it can't know which the agent used); the
-/// last ones are those of an agent installed before the rename to Tabdoor.
+/// Where the tray looks, in order (it can't know which the agent used).
 #[cfg(unix)]
 pub fn socket_candidates(profile: &str) -> Vec<std::path::PathBuf> {
     let name = format!("{profile}.sock");
-    use crate::platform::dirs::{APP, OLD_APP};
-    [APP, OLD_APP].iter().flat_map(|app| candidates_for(app, &name)).collect()
-}
-
-#[cfg(unix)]
-fn candidates_for(app: &str, name: &str) -> Vec<std::path::PathBuf> {
+    let app = crate::platform::dirs::APP;
     let mut v = Vec::new();
     if let Some(user) = std::env::var("USER").ok().or_else(|| std::env::var("LOGNAME").ok()).filter(|u| !u.is_empty() && !u.contains('/')) {
-        v.push(std::path::PathBuf::from(format!("/run/{app}-{user}")).join(name));
+        v.push(std::path::PathBuf::from(format!("/run/{app}-{user}")).join(&name));
     }
     if let Some(d) = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).filter(|p| p.is_absolute()) {
-        v.push(d.join(app).join(name));
+        v.push(d.join(app).join(&name));
     }
     if let Ok(d) = crate::platform::dirs::cache() {
         v.push(d.join(app).join(name));
@@ -221,7 +215,7 @@ fn candidates_for(app: &str, name: &str) -> Vec<std::path::PathBuf> {
 
 #[cfg(windows)]
 pub fn pipe_name(profile: &str) -> String {
-    format!(r"\\.\pipe\{}-{profile}", crate::platform::windows::service::service_name())
+    format!(r"\\.\pipe\{}-{profile}", crate::platform::windows::service::NAME)
 }
 
 #[cfg(windows)]

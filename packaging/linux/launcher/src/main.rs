@@ -108,13 +108,9 @@ fn runtime_base() -> Result<PathBuf, String> {
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")).filter(|p| p.is_absolute()));
     if let Some(cache) = cache {
-        // The second is for a service installed before the rename to Tabdoor,
-        // which may write only there (dirs.rs in the agent does the same).
-        for app in ["tabdoor", "rdesk"] {
-            let base = cache.join(app).join("runtime");
-            if writable(&base) {
-                return Ok(base);
-            }
+        let base = cache.join("tabdoor").join("runtime");
+        if writable(&base) {
+            return Ok(base);
         }
     }
     let uid = fs::metadata("/proc/self").map(|m| m.uid()).map_err(|e| e.to_string())?;

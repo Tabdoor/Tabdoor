@@ -559,13 +559,6 @@ agent isn't on the PATH:
 An agent installed before this command existed gets it by running the install
 command again with a current download; its device id stays.
 
-Before the rename to Tabdoor (2026-12-28) the agent was called `rdesk-agent`,
-and its service, folders and packages accordingly. Those installs keep updating
-themselves under their old names. Installing again moves one over to the new
-names, with its device id, key and account. The Android app has a new package
-name (`com.tabdoor.agent`), so it installs next to the old one: set it up as a
-new desktop, then uninstall the old app.
-
 ### Uninstall
 
 ```bash

@@ -11,39 +11,10 @@ use std::path::{Path, PathBuf};
 
 /// The agent's own folder in each of the places below.
 pub const APP: &str = "tabdoor";
-/// What it, and everything else about the agent, was called before the rename
-/// to Tabdoor. An agent installed then updates itself but can't rename its
-/// service or folders (on Linux it isn't root and may write only the old
-/// ones), so it goes on under the old names until someone installs it again;
-/// the installers then move everything over.
-pub const OLD_APP: &str = "rdesk";
 
-/// The agent's folder in `base` (created on Unix): the old one where only
-/// that may be written, as in the service of an install from before the rename.
+/// The agent's folder in `base`.
 pub fn app(base: &Path) -> PathBuf {
-    #[cfg(windows)]
-    {
-        base.join(super::windows::service::app_name())
-    }
-    #[cfg(not(windows))]
-    {
-        let new = base.join(APP);
-        let old = base.join(OLD_APP);
-        if !writable(&new) && old.is_dir() && writable(&old) {
-            return old;
-        }
-        new
-    }
-}
-
-/// Whether files can be made in `dir`, which is created if missing. Tried out
-/// rather than read from the mode: systemd mounts folders read-only.
-#[cfg(not(windows))]
-fn writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(".probe-{}", std::process::id()));
-    let ok = std::fs::create_dir_all(dir).is_ok() && std::fs::write(&probe, "").is_ok();
-    let _ = std::fs::remove_file(&probe);
-    ok
+    base.join(APP)
 }
 
 pub fn home() -> Result<PathBuf> {
@@ -116,32 +87,4 @@ pub fn downloads() -> Result<PathBuf> {
 /// An absolute directory from an environment variable.
 fn env_dir(var: &str) -> Result<PathBuf> {
     std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute()).with_context(|| format!("{var} not set"))
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn old_folder_only_where_the_new_one_is_barred() {
-        let base = std::env::temp_dir().join(format!("tabdoor-dirs-test-{}", std::process::id()));
-        std::fs::create_dir_all(base.join(OLD_APP)).unwrap();
-        let mode = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
-        // The old service's view: the parent is read-only, the old folder isn't.
-        mode(&base, 0o555);
-        let as_root = std::fs::write(base.join("x"), "").is_ok();
-        if !as_root {
-            assert_eq!(app(&base), base.join(OLD_APP));
-        }
-        mode(&base, 0o755);
-        assert_eq!(app(&base), base.join(APP));
-        // There, but read-only (made by a command run outside the service).
-        mode(&base.join(APP), 0o555);
-        if !as_root {
-            assert_eq!(app(&base), base.join(OLD_APP));
-        }
-        mode(&base.join(APP), 0o755);
-        std::fs::remove_dir_all(&base).unwrap();
-    }
 }
