@@ -5,7 +5,7 @@
 //! X config are built into the binary; they're written to a private temporary
 //! folder and the script runs from there with this file as `--binary`. When
 //! started through the single-file launcher, "this file" is the launcher's
-//! own (`RDESK_BUNDLE`), not the unpacked agent inside it.
+//! own (`TABDOOR_BUNDLE`), not the unpacked agent inside it.
 //! Windows: runs install.ps1 from the package folder next to the exe.
 //! macOS: copies itself to ~/Library/Application Support/tabdoor/agent and
 //! registers a LaunchAgent (no sudo: the agent runs as the signed-in user).
@@ -51,7 +51,7 @@ const FILES: &[(&str, &str, u32)] = &[
 /// The file to install: the single-file bundle if we run from one.
 #[cfg_attr(windows, allow(dead_code))]
 fn this_file() -> Result<PathBuf> {
-    match std::env::var_os("RDESK_BUNDLE") {
+    match std::env::var_os("TABDOOR_BUNDLE") {
         Some(p) => Ok(PathBuf::from(p)),
         None => std::env::current_exe().context("can't find my own file"),
     }

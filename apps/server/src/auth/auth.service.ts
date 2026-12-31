@@ -17,7 +17,7 @@ import { isMailLang } from '../mail/templates.js';
 import { PrismaService } from '../prisma.service.js';
 import { hashPassword, verifyPassword } from './passwords.js';
 
-export const SESSION_COOKIE = 'rdesk_session';
+export const SESSION_COOKIE = 'tabdoor_session';
 export const SESSION_DAYS = 30;
 export const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 export const MIN_PASSWORD = 10;

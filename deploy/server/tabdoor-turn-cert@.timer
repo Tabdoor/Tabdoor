@@ -1,5 +1,5 @@
 [Unit]
-Description=rdesk: refresh certificate for TURN host %i hourly
+Description=tabdoor: refresh certificate for TURN host %i hourly
 
 [Timer]
 # Hourly: certificates from Caddy's own CA (--lan) last only 12 hours.

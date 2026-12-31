@@ -394,25 +394,25 @@ mod tests {
     }
 }
 
-/// Types into whatever has focus on $RDESK_TEST_DISPLAY (an X server with,
+/// Types into whatever has focus on $TABDOOR_TEST_DISPLAY (an X server with,
 /// say, an xterm running `cat > file`). `cargo test -- --ignored types_text`.
 #[cfg(test)]
 #[test]
 #[ignore]
 fn types_text_on_a_real_display() {
-    let display = std::env::var("RDESK_TEST_DISPLAY").expect("set RDESK_TEST_DISPLAY");
+    let display = std::env::var("TABDOOR_TEST_DISPLAY").expect("set TABDOOR_TEST_DISPLAY");
     let tx = spawn(&display).unwrap();
-    tx.send(InputEvent::Text { s: std::env::var("RDESK_TEST_TEXT").unwrap_or_else(|_| "Hello, wörld 你好 😀\n".into()) }).unwrap();
+    tx.send(InputEvent::Text { s: std::env::var("TABDOOR_TEST_TEXT").unwrap_or_else(|_| "Hello, wörld 你好 😀\n".into()) }).unwrap();
     std::thread::sleep(std::time::Duration::from_secs(1));
 }
 
-/// Prints the keycodes the live keymap of $RDESK_TEST_DISPLAY gives.
+/// Prints the keycodes the live keymap of $TABDOOR_TEST_DISPLAY gives.
 /// `cargo test -- --ignored keymap_on --nocapture`.
 #[cfg(test)]
 #[test]
 #[ignore]
 fn keymap_on_a_real_display() {
-    let display = std::env::var("RDESK_TEST_DISPLAY").expect("set RDESK_TEST_DISPLAY");
+    let display = std::env::var("TABDOOR_TEST_DISPLAY").expect("set TABDOOR_TEST_DISPLAY");
     let (conn, _) = x11rb::connect(Some(&display)).unwrap();
     let keymap = Keymap::load(&conn);
     for code in ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "AltRight", "KeyA", "Home", "NumpadEnter", "ContextMenu"] {

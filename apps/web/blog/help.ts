@@ -107,7 +107,7 @@ function readTopic(t: (typeof TOPICS)[number], lang: Lang, hosted: boolean, site
   let html = marked.parse(md) as string;
   if (lang === 'ru') html = typesetRu(html);
   // The real address, filled in by the page's script where the build doesn't know it.
-  const host = site ? new URL(site).host : 'rdesk.example.com';
+  const host = site ? new URL(site).host : 'tabdoor.example.com';
   html = html.replaceAll('{{host}}', `<span data-host>${esc(host)}</span>`).replaceAll('{{signal}}', `<span data-signal>wss://${esc(host)}</span>`);
   const left = /\{\{[^}]*\}\}/.exec(html);
   if (left) throw new Error(`help/${file}: unknown placeholder ${left[0]}`);

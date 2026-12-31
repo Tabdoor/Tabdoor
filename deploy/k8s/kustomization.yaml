@@ -1,4 +1,4 @@
-# rdesk on Kubernetes, behind Traefik:
+# Tabdoor on Kubernetes, behind Traefik:
 #
 #   cp secrets.env.example secrets.env   # fill it in (never committed)
 #   # edit config.properties and ingress.yaml (your domain), and the images below
@@ -9,7 +9,7 @@
 # and the rest to the web app, on one domain. TURN is optional (turn.yaml).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: rdesk
+namespace: tabdoor
 
 resources:
   - namespace.yaml
@@ -23,20 +23,20 @@ resources:
   # - turn.yaml
 
 configMapGenerator:
-  - name: rdesk-config
+  - name: tabdoor-config
     envs: [config.properties]
 
 secretGenerator:
-  - name: rdesk-secrets
+  - name: tabdoor-secrets
     envs: [secrets.env]
 
 # The images CI publishes on every push to main (GitHub Container Registry).
 # While those packages are private, the cluster needs a pull secret for ghcr.io
 # (see the README); or push the images to your own registry and name it here.
 images:
-  - name: rdesk-api
-    newName: ghcr.io/tabdoor/rdesk-api
+  - name: tabdoor-api
+    newName: ghcr.io/tabdoor/tabdoor-api
     newTag: latest
-  - name: rdesk-web
-    newName: ghcr.io/tabdoor/rdesk-web
+  - name: tabdoor-web
+    newName: ghcr.io/tabdoor/tabdoor-web
     newTag: latest

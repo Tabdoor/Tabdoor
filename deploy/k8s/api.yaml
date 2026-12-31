@@ -1,11 +1,11 @@
-# The rdesk API (apps/server/Dockerfile): accounts and dashboard API, signaling
+# The Tabdoor API (apps/server/Dockerfile): accounts and dashboard API, signaling
 # websockets, agent updates and downloads. Applies database migrations when it
 # starts.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: api
-  labels: { app.kubernetes.io/name: rdesk-api }
+  labels: { app.kubernetes.io/name: tabdoor-api }
 spec:
   # One: which agents are online, and their browser sessions, live in this
   # process's memory. On an update the new one starts first and the old one
@@ -15,10 +15,10 @@ spec:
   replicas: 1
   strategy: { type: RollingUpdate, rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } }
   selector:
-    matchLabels: { app.kubernetes.io/name: rdesk-api }
+    matchLabels: { app.kubernetes.io/name: tabdoor-api }
   template:
     metadata:
-      labels: { app.kubernetes.io/name: rdesk-api }
+      labels: { app.kubernetes.io/name: tabdoor-api }
     spec:
       securityContext:
         runAsNonRoot: true
@@ -29,23 +29,23 @@ spec:
       imagePullSecrets: [{ name: ghcr }]
       containers:
         - name: api
-          image: rdesk-api
+          image: tabdoor-api
           ports: [{ name: http, containerPort: 8080 }]
           envFrom:
-            - configMapRef: { name: rdesk-config }
+            - configMapRef: { name: tabdoor-config }
           env:
             - name: DB_PASSWORD
-              valueFrom: { secretKeyRef: { name: rdesk-secrets, key: DB_PASSWORD } }
+              valueFrom: { secretKeyRef: { name: tabdoor-secrets, key: DB_PASSWORD } }
             # The in-cluster PostgreSQL (postgres.yaml). For a managed database,
             # replace this with your URL (or a secretKeyRef to it).
             - name: DATABASE_URL
-              value: postgresql://rdesk:$(DB_PASSWORD)@postgres:5432/rdesk
+              value: postgresql://tabdoor:$(DB_PASSWORD)@postgres:5432/tabdoor
             - name: TURN_SECRET
-              valueFrom: { secretKeyRef: { name: rdesk-secrets, key: TURN_SECRET, optional: true } }
+              valueFrom: { secretKeyRef: { name: tabdoor-secrets, key: TURN_SECRET, optional: true } }
             - name: RELAY_TOKEN
-              valueFrom: { secretKeyRef: { name: rdesk-secrets, key: RELAY_TOKEN, optional: true } }
+              valueFrom: { secretKeyRef: { name: tabdoor-secrets, key: RELAY_TOKEN, optional: true } }
             - name: SMTP_URL
-              valueFrom: { secretKeyRef: { name: rdesk-secrets, key: SMTP_URL, optional: true } }
+              valueFrom: { secretKeyRef: { name: tabdoor-secrets, key: SMTP_URL, optional: true } }
             - name: UPDATES_DIR
               value: /updates
           readinessProbe:
@@ -71,15 +71,15 @@ spec:
         # volume the API serves at /updates/ (agents check the signatures).
         # Does nothing while UPDATES_REPO is empty.
         - name: updates
-          image: rdesk-api
-          command: ["sh", "-c", "while :; do node /app/bin/rdesk-updates-sync.mjs || true; sleep 900; done"]
+          image: tabdoor-api
+          command: ["sh", "-c", "while :; do node /app/bin/tabdoor-updates-sync.mjs || true; sleep 900; done"]
           envFrom:
-            - configMapRef: { name: rdesk-config }
+            - configMapRef: { name: tabdoor-config }
           env:
             - name: UPDATES_DIR
               value: /updates
             - name: GITHUB_TOKEN
-              valueFrom: { secretKeyRef: { name: rdesk-secrets, key: GITHUB_TOKEN, optional: true } }
+              valueFrom: { secretKeyRef: { name: tabdoor-secrets, key: GITHUB_TOKEN, optional: true } }
           resources:
             requests: { cpu: 10m, memory: 64Mi }
             limits: { memory: 256Mi }
@@ -96,7 +96,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: api
-  labels: { app.kubernetes.io/name: rdesk-api }
+  labels: { app.kubernetes.io/name: tabdoor-api }
 spec:
-  selector: { app.kubernetes.io/name: rdesk-api }
+  selector: { app.kubernetes.io/name: tabdoor-api }
   ports: [{ name: http, port: 8080, targetPort: http }]

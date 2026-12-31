@@ -1,4 +1,4 @@
-// rdesk end-to-end auth protocol (browser side; also used by the server tests).
+// Tabdoor end-to-end auth protocol (browser side; also used by the server tests).
 //
 // Every device has a 32-byte secret key. The signaling server never sees it:
 // it travels only in the link's #fragment. Both sides prove knowledge of the

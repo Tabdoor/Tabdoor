@@ -163,8 +163,8 @@ pub const CAPTURE_ELEMENTS: &[&str] = &[];
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn system_command(program: &str) -> std::process::Command {
     let mut cmd = std::process::Command::new(program);
-    if std::env::var_os("RDESK_RUNTIME_DIR").is_some() {
-        match std::env::var_os("RDESK_SYSTEM_LD_LIBRARY_PATH").filter(|v| !v.is_empty()) {
+    if std::env::var_os("TABDOOR_RUNTIME_DIR").is_some() {
+        match std::env::var_os("TABDOOR_SYSTEM_LD_LIBRARY_PATH").filter(|v| !v.is_empty()) {
             Some(path) => cmd.env("LD_LIBRARY_PATH", path),
             None => cmd.env_remove("LD_LIBRARY_PATH"),
         };

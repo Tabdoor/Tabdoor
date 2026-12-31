@@ -1,4 +1,4 @@
-# The rdesk service (NestJS) and web app (React): build both, and run the
+# The Tabdoor service (NestJS) and web app (React): build both, and run the
 # server tests against a real PostgreSQL.
 name: service
 
@@ -19,12 +19,12 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: rdesk
+          POSTGRES_USER: tabdoor
           POSTGRES_HOST_AUTH_METHOD: trust
-          POSTGRES_DB: rdesk_test
+          POSTGRES_DB: tabdoor_test
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rdesk" --health-interval 2s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U tabdoor" --health-interval 2s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -36,6 +36,6 @@ jobs:
       - name: Build (server + web)
         run: pnpm -r build
       - name: Server tests
-        run: pnpm --filter @rdesk/server test
+        run: pnpm --filter @tabdoor/server test
         env:
-          TEST_DATABASE_URL: postgres://rdesk@127.0.0.1:5432/rdesk_test
+          TEST_DATABASE_URL: postgres://tabdoor@127.0.0.1:5432/tabdoor_test

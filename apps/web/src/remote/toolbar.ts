@@ -1,7 +1,7 @@
 // Draggable toolbar. Drag the grip to move it out of the way; the position is
 // remembered per device (localStorage). Double-click the grip to reset.
 
-const KEY = 'rdesk.toolbarPos';
+const KEY = 'tabdoor.toolbarPos';
 
 type Pos = { fx: number; fy: number };
 

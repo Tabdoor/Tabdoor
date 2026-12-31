@@ -3,7 +3,7 @@
 //! This small program carries the real agent and the GStreamer runtime it
 //! needs (plugins and libraries) as a gzipped tar appended to itself:
 //!
-//!   [launcher ELF][payload.tar.gz][id: 16 hex][payload length: 20 digits]["RDESKPK1"]
+//!   [launcher ELF][payload.tar.gz][id: 16 hex][payload length: 20 digits]["TABDOOR1"]
 //!
 //! On first run it unpacks the payload to
 //! `$XDG_CACHE_HOME/tabdoor/runtime/<id>/` (id = hash of the payload, so each
@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-const MAGIC: &[u8; 8] = b"RDESKPK1";
+const MAGIC: &[u8; 8] = b"TABDOOR1";
 const TRAILER: usize = 16 + 20 + 8;
 /// Runtimes of other builds unused for this long are removed.
 const KEEP_OLD: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -71,12 +71,12 @@ fn run() -> Result<(), String> {
         // Scan plugins in-process: no separate gst-plugin-scanner to ship.
         .env("GST_REGISTRY_FORK", "no")
         .env("GIO_MODULE_DIR", lib.join("gio/modules"))
-        .env("RDESK_RUNTIME_DIR", &dir)
+        .env("TABDOOR_RUNTIME_DIR", &dir)
         // This file, for `tabdoor-agent install` to copy (not the unpacked agent).
-        .env("RDESK_BUNDLE", &exe)
+        .env("TABDOOR_BUNDLE", &exe)
         // So the agent can start system tools (xrandr, …) with their own
         // libraries rather than the bundled ones.
-        .env("RDESK_SYSTEM_LD_LIBRARY_PATH", system_ld_path)
+        .env("TABDOOR_SYSTEM_LD_LIBRARY_PATH", system_ld_path)
         .exec(); // only returns on failure
     Err(format!("run {}: {err}", agent.display()))
 }

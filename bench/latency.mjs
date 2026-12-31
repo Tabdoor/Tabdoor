@@ -5,7 +5,7 @@
 //
 // Starts a Chrome viewer on the link (headless unless --show), applies each
 // netem condition in turn with bench/netem.sh (asks for sudo), lets the stream
-// settle, then reads what the viewer measured (window.rdeskBench, see
+// settle, then reads what the viewer measured (window.tabdoorBench, see
 // apps/web/src/remote/session.ts) and prints a table.
 //
 //   --link URL          connect link (`tabdoor-agent link`); required
@@ -84,7 +84,7 @@ function netem(s) {
 }
 
 function launchChrome(args, env) {
-  const profile = mkdtempSync(join(tmpdir(), 'rdesk-bench-'));
+  const profile = mkdtempSync(join(tmpdir(), 'tabdoor-bench-'));
   const p = spawn(
     o.chrome,
     [
@@ -157,7 +157,7 @@ async function main() {
   for (let i = 0; i < 60 && !snap?.latency; i++) {
     await sleep(1000);
     process.stderr.write('.');
-    snap = await evaluate('window.rdeskBench?.snapshot(3000) ?? null');
+    snap = await evaluate('window.tabdoorBench?.snapshot(3000) ?? null');
   }
   process.stderr.write('\n');
   if (!snap) throw new Error('no video after 60 s: is the agent running and the link right?');
@@ -172,10 +172,10 @@ async function main() {
     netem(s);
     console.error(`${s}: settling ${warmup / 1000} s, measuring ${duration / 1000} s`);
     await sleep(warmup);
-    await evaluate('window.rdeskBench.reset()');
-    const a = await evaluate('window.rdeskBench.snapshot()');
+    await evaluate('window.tabdoorBench.reset()');
+    const a = await evaluate('window.tabdoorBench.snapshot()');
     await sleep(duration);
-    const b = await evaluate(`window.rdeskBench.snapshot(${duration})`);
+    const b = await evaluate(`window.tabdoorBench.snapshot(${duration})`);
     if (!a || !b) throw new Error('the session ended');
     const secs = duration / 1000;
     rows.push({

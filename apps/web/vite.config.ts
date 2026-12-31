@@ -5,7 +5,7 @@ import { defineConfig } from 'vite';
 import { blog } from './blog/plugin.ts';
 
 // In development, the API's paths go to the Nest server (pnpm dev:server).
-const api = process.env.RDESK_API ?? 'http://127.0.0.1:8080';
+const api = process.env.TABDOOR_API ?? 'http://127.0.0.1:8080';
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), blog()],

@@ -11,7 +11,8 @@ import { tr, useT } from '@/lib/t';
 
 type Filter = 'all' | 'online' | 'in-use' | 'offline';
 type View = 'list' | 'grid';
-const VIEW_KEY = 'rdesk.view';
+// Not 'tabdoor.view': that holds the viewer's settings (remote/prefs.ts).
+const VIEW_KEY = 'tabdoor.desktops';
 
 export function status(d: Device) {
   if (!d.online) return { key: 'offline' as const, dot: 'bg-line-strong', word: tr('status.offline'), text: tr('status.offlineSeen', { ago: ago(d.lastSeen) }) };
@@ -180,7 +181,7 @@ function ConnectButton({ d }: { d: Device }) {
       variant={d.online && !linkOnly ? 'live' : 'outline'}
       disabled={!d.online || linkOnly}
       title={linkOnly ? t('common.linkOnlyTitle') : !d.online ? t('status.offline') : d.active ? t('browse.takesOver') : undefined}
-      onClick={() => window.open(`/c/${d.id}`, `rdesk-${d.id}`)}
+      onClick={() => window.open(`/c/${d.id}`, `tabdoor-${d.id}`)}
     >
       {t('common.connect')}
     </Button>

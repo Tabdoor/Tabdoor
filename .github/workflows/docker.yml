@@ -3,7 +3,7 @@
 #   compose     PostgreSQL, API, web app, Caddy with deploy/docker/routes.caddy
 #   kubernetes  deploy/k8s on a kind cluster behind Traefik
 # Both run .github/scripts/check-deploy.sh. On main, the images go to the
-# GitHub Container Registry as ghcr.io/<owner>/rdesk-api and rdesk-web
+# GitHub Container Registry as ghcr.io/<owner>/tabdoor-api and tabdoor-web
 # (:latest and :<commit>), which deploy/k8s pulls; then, if the KUBE_CONFIG
 # secret is set (deploy/k8s/deploy-access.sh), the cluster is updated to them.
 # Only images: changes to the manifests still need `kubectl apply -k`.
@@ -12,7 +12,7 @@ name: docker
 on:
   push:
     branches: [main]
-    paths: ['apps/**', 'packages/**', 'pnpm-lock.yaml', '.dockerignore', 'deploy/docker/**', 'deploy/k8s/**', 'deploy/server/rdesk-updates-sync.mjs', '.github/workflows/docker.yml', '.github/scripts/check-deploy.sh', '.github/scripts/deploy-images.sh']
+    paths: ['apps/**', 'packages/**', 'pnpm-lock.yaml', '.dockerignore', 'deploy/docker/**', 'deploy/k8s/**', 'deploy/server/tabdoor-updates-sync.mjs', '.github/workflows/docker.yml', '.github/scripts/check-deploy.sh', '.github/scripts/deploy-images.sh']
   pull_request:
     paths: ['apps/**', 'packages/**', 'pnpm-lock.yaml', '.dockerignore', 'deploy/docker/**', 'deploy/k8s/**', '.github/workflows/docker.yml', '.github/scripts/check-deploy.sh', '.github/scripts/deploy-images.sh']
   workflow_dispatch:
@@ -34,7 +34,7 @@ jobs:
           context: .
           file: apps/server/Dockerfile
           load: true
-          tags: rdesk-api:ci
+          tags: tabdoor-api:ci
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
 
@@ -44,20 +44,20 @@ jobs:
           context: .
           file: apps/web/Dockerfile
           load: true
-          tags: rdesk-web:ci
+          tags: tabdoor-web:ci
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
 
       - name: Start them together
         run: |
-          docker network create rdesk
-          docker run -d --name db --network rdesk -e POSTGRES_USER=rdesk -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=rdesk postgres:17-alpine
-          docker run -d --name api --network rdesk \
-            -e DATABASE_URL=postgresql://rdesk:ci@db:5432/rdesk -e TRUST_PROXY=uniquelocal rdesk-api:ci
-          docker run -d --name web --network rdesk rdesk-web:ci
+          docker network create tabdoor
+          docker run -d --name db --network tabdoor -e POSTGRES_USER=tabdoor -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=tabdoor postgres:17-alpine
+          docker run -d --name api --network tabdoor \
+            -e DATABASE_URL=postgresql://tabdoor:ci@db:5432/tabdoor -e TRUST_PROXY=uniquelocal tabdoor-api:ci
+          docker run -d --name web --network tabdoor tabdoor-web:ci
           # Plain HTTP in front, with the routing compose uses.
           printf ':80 {\n\timport routes.caddy\n}\n' > /tmp/Caddyfile
-          docker run -d --name caddy --network rdesk -p 8080:80 \
+          docker run -d --name caddy --network tabdoor -p 8080:80 \
             -v /tmp/Caddyfile:/etc/caddy/Caddyfile:ro -v "$PWD/deploy/docker/routes.caddy:/etc/caddy/routes.caddy:ro" caddy:2
           for i in $(seq 60); do curl -fsS http://127.0.0.1:8080/healthz && break; sleep 2; done
           echo
@@ -66,9 +66,9 @@ jobs:
         run: |
           .github/scripts/check-deploy.sh http://127.0.0.1:8080
           docker logs api 2>&1 | grep -q 'Applying migration'
-          docker inspect --format '{{.Config.User}}' rdesk-api:ci | grep -qx node
-          docker inspect --format '{{.Config.User}}' rdesk-web:ci | grep -qx 101
-          for i in api web; do echo "$i image: $(docker image inspect rdesk-$i:ci --format '{{.Size}}' | numfmt --to=iec)"; done
+          docker inspect --format '{{.Config.User}}' tabdoor-api:ci | grep -qx node
+          docker inspect --format '{{.Config.User}}' tabdoor-web:ci | grep -qx 101
+          for i in api web; do echo "$i image: $(docker image inspect tabdoor-$i:ci --format '{{.Size}}' | numfmt --to=iec)"; done
 
       - name: Logs on failure
         if: failure()
@@ -86,22 +86,22 @@ jobs:
           context: .
           file: apps/server/Dockerfile
           load: true
-          tags: rdesk-api:ci
+          tags: tabdoor-api:ci
           cache-from: type=gha,scope=api
       - uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/web/Dockerfile
           load: true
-          tags: rdesk-web:ci
+          tags: tabdoor-web:ci
           cache-from: type=gha,scope=web
 
       - name: Cluster (kind) with Traefik
         uses: helm/kind-action@v1
         with:
-          cluster_name: rdesk
+          cluster_name: tabdoor
       - run: |
-          kind load docker-image rdesk-api:ci rdesk-web:ci --name rdesk
+          kind load docker-image tabdoor-api:ci tabdoor-web:ci --name tabdoor
           helm repo add traefik https://traefik.github.io/charts >/dev/null
           # Default values (its LoadBalancer Service stays pending on kind; the
           # checks reach it with port-forward).
@@ -116,35 +116,35 @@ jobs:
           cat > /tmp/overlay/kustomization.yaml <<'YAML'
           resources: [base]
           images:
-            - { name: ghcr.io/tabdoor/rdesk-api, newName: rdesk-api, newTag: ci }
-            - { name: ghcr.io/tabdoor/rdesk-web, newName: rdesk-web, newTag: ci }
+            - { name: ghcr.io/tabdoor/tabdoor-api, newName: tabdoor-api, newTag: ci }
+            - { name: ghcr.io/tabdoor/tabdoor-web, newName: tabdoor-web, newTag: ci }
           YAML
           kubectl apply -k /tmp/overlay
-          kubectl -n rdesk rollout status statefulset/postgres --timeout=300s
-          kubectl -n rdesk rollout status deployment/api --timeout=300s
-          kubectl -n rdesk rollout status deployment/web --timeout=300s
+          kubectl -n tabdoor rollout status statefulset/postgres --timeout=300s
+          kubectl -n tabdoor rollout status deployment/api --timeout=300s
+          kubectl -n tabdoor rollout status deployment/web --timeout=300s
 
       - name: Check through Traefik
         run: |
           kubectl -n traefik port-forward svc/traefik 8443:443 >/dev/null &
           sleep 3
           # The Ingress's host over HTTPS (Traefik's default certificate here).
-          CURL_OPTS="-k --resolve rdesk.example.com:8443:127.0.0.1" ORIGIN=https://rdesk.example.com:8443 \
-            .github/scripts/check-deploy.sh https://rdesk.example.com:8443
-          kubectl -n rdesk logs deploy/api -c api | grep -q 'Applying migration'
-          kubectl -n rdesk logs deploy/api -c updates | grep -q 'UPDATES_REPO not set'
+          CURL_OPTS="-k --resolve tabdoor.example.com:8443:127.0.0.1" ORIGIN=https://tabdoor.example.com:8443 \
+            .github/scripts/check-deploy.sh https://tabdoor.example.com:8443
+          kubectl -n tabdoor logs deploy/api -c api | grep -q 'Applying migration'
+          kubectl -n tabdoor logs deploy/api -c updates | grep -q 'UPDATES_REPO not set'
 
       # The deploy job's script, with the limited account it uses.
       - name: Deploy with the CI account
         run: |
-          for p in api web; do docker tag rdesk-$p:ci rdesk-$p:ci2; done
-          kind load docker-image rdesk-api:ci2 rdesk-web:ci2 --name rdesk
+          for p in api web; do docker tag tabdoor-$p:ci tabdoor-$p:ci2; done
+          kind load docker-image tabdoor-api:ci2 tabdoor-web:ci2 --name tabdoor
           # kind's API is on 127.0.0.1, which is reachable from here.
           ALLOW_LOCAL=1 OUT=/tmp/deployer.kubeconfig deploy/k8s/deploy-access.sh
-          KUBECONFIG=/tmp/deployer.kubeconfig IMAGE=rdesk TAG=ci2 .github/scripts/deploy-images.sh
-          kubectl -n rdesk get deployment api web -o wide | grep -c ci2 | grep -qx 2
+          KUBECONFIG=/tmp/deployer.kubeconfig IMAGE=tabdoor TAG=ci2 .github/scripts/deploy-images.sh
+          kubectl -n tabdoor get deployment api web -o wide | grep -c ci2 | grep -qx 2
           # And no more than it needs.
-          for denied in "-n rdesk get secrets" "-n kube-system get deployments"; do
+          for denied in "-n tabdoor get secrets" "-n kube-system get deployments"; do
             if KUBECONFIG=/tmp/deployer.kubeconfig kubectl $denied; then
               echo "the deploy account may: $denied" >&2; exit 1
             fi
@@ -153,9 +153,9 @@ jobs:
       - name: State on failure
         if: failure()
         run: |
-          kubectl -n rdesk get all,ingress
-          kubectl -n rdesk describe pods | tail -60
-          for c in api updates; do kubectl -n rdesk logs deploy/api -c $c --tail=30 || true; done
+          kubectl -n tabdoor get all,ingress
+          kubectl -n tabdoor describe pods | tail -60
+          for c in api updates; do kubectl -n tabdoor logs deploy/api -c $c --tail=30 || true; done
           kubectl -n traefik logs deploy/traefik --tail=30 || true
 
   publish:
@@ -184,8 +184,8 @@ jobs:
           file: apps/server/Dockerfile
           push: true
           tags: |
-            ghcr.io/${{ steps.names.outputs.owner }}/rdesk-api:latest
-            ghcr.io/${{ steps.names.outputs.owner }}/rdesk-api:${{ github.sha }}
+            ghcr.io/${{ steps.names.outputs.owner }}/tabdoor-api:latest
+            ghcr.io/${{ steps.names.outputs.owner }}/tabdoor-api:${{ github.sha }}
           cache-from: type=gha,scope=api
       # The web image depends on its build arguments as well as its sources:
       # the same commit built with other repository variables (say, the
@@ -195,14 +195,14 @@ jobs:
         id: webcfg
         env:
           CFG: |
-            ${{ vars.RDESK_SITE_URL }}
-            ${{ vars.RDESK_OPERATOR_NAME }}
-            ${{ vars.RDESK_OPERATOR_EMAIL }}
-            ${{ vars.RDESK_OPERATOR_COUNTRY }}
-            ${{ vars.RDESK_OPERATOR_ADDRESS }}
-            ${{ vars.RDESK_GOOGLE_SITE_VERIFICATION }}
-            ${{ vars.RDESK_BING_SITE_VERIFICATION }}
-            ${{ vars.RDESK_INDEXNOW_KEY }}
+            ${{ vars.TABDOOR_SITE_URL }}
+            ${{ vars.TABDOOR_OPERATOR_NAME }}
+            ${{ vars.TABDOOR_OPERATOR_EMAIL }}
+            ${{ vars.TABDOOR_OPERATOR_COUNTRY }}
+            ${{ vars.TABDOOR_OPERATOR_ADDRESS }}
+            ${{ vars.TABDOOR_GOOGLE_SITE_VERIFICATION }}
+            ${{ vars.TABDOOR_BING_SITE_VERIFICATION }}
+            ${{ vars.TABDOOR_INDEXNOW_KEY }}
         run: echo "tag=${{ github.sha }}-$(printf '%s' "$CFG" | sha256sum | cut -c1-8)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v7
         with:
@@ -213,21 +213,22 @@ jobs:
           # canonical links), the search engine tokens (deploy/SEO.md) and the
           # operator named in the legal pages (apps/web/blog/plugin.ts).
           build-args: |
-            RDESK_SITE_URL=${{ vars.RDESK_SITE_URL }}
-            RDESK_OPERATOR_NAME=${{ vars.RDESK_OPERATOR_NAME }}
-            RDESK_OPERATOR_EMAIL=${{ vars.RDESK_OPERATOR_EMAIL }}
-            RDESK_OPERATOR_COUNTRY=${{ vars.RDESK_OPERATOR_COUNTRY }}
-            RDESK_OPERATOR_ADDRESS=${{ vars.RDESK_OPERATOR_ADDRESS }}
-            RDESK_GOOGLE_SITE_VERIFICATION=${{ vars.RDESK_GOOGLE_SITE_VERIFICATION }}
-            RDESK_BING_SITE_VERIFICATION=${{ vars.RDESK_BING_SITE_VERIFICATION }}
-            RDESK_INDEXNOW_KEY=${{ vars.RDESK_INDEXNOW_KEY }}
+            TABDOOR_SITE_URL=${{ vars.TABDOOR_SITE_URL }}
+            TABDOOR_OPERATOR_NAME=${{ vars.TABDOOR_OPERATOR_NAME }}
+            TABDOOR_OPERATOR_EMAIL=${{ vars.TABDOOR_OPERATOR_EMAIL }}
+            TABDOOR_OPERATOR_COUNTRY=${{ vars.TABDOOR_OPERATOR_COUNTRY }}
+            TABDOOR_OPERATOR_ADDRESS=${{ vars.TABDOOR_OPERATOR_ADDRESS }}
+            TABDOOR_GOOGLE_SITE_VERIFICATION=${{ vars.TABDOOR_GOOGLE_SITE_VERIFICATION }}
+            TABDOOR_BING_SITE_VERIFICATION=${{ vars.TABDOOR_BING_SITE_VERIFICATION }}
+            TABDOOR_INDEXNOW_KEY=${{ vars.TABDOOR_INDEXNOW_KEY }}
           tags: |
-            ghcr.io/${{ steps.names.outputs.owner }}/rdesk-web:latest
-            ghcr.io/${{ steps.names.outputs.owner }}/rdesk-web:${{ github.sha }}
-            ghcr.io/${{ steps.names.outputs.owner }}/rdesk-web:${{ steps.webcfg.outputs.tag }}
+            ghcr.io/${{ steps.names.outputs.owner }}/tabdoor-web:latest
+            ghcr.io/${{ steps.names.outputs.owner }}/tabdoor-web:${{ github.sha }}
+            ghcr.io/${{ steps.names.outputs.owner }}/tabdoor-web:${{ steps.webcfg.outputs.tag }}
           cache-from: type=gha,scope=web
 
-  # Off until the KUBE_CONFIG secret exists.
+  # Off until the KUBE_CONFIG secret exists. The K8S_NAMESPACE repository
+  # variable names the namespace if it isn't tabdoor.
   deploy:
     needs: publish
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -255,14 +256,14 @@ jobs:
           umask 077
           printf '%s\n' "$KUBE_CONFIG" > "$RUNNER_TEMP/kubeconfig"
           owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
-          KUBECONFIG="$RUNNER_TEMP/kubeconfig" IMAGE="ghcr.io/$owner/rdesk" TAG='${{ github.sha }}' WEB_TAG='${{ needs.publish.outputs.web-tag }}' \
+          KUBECONFIG="$RUNNER_TEMP/kubeconfig" NS="${{ vars.K8S_NAMESPACE || 'tabdoor' }}" IMAGE="ghcr.io/$owner/tabdoor" TAG='${{ github.sha }}' WEB_TAG='${{ needs.publish.outputs.web-tag }}' \
             .github/scripts/deploy-images.sh
       # New and changed pages to Bing and other IndexNow engines (deploy/SEO.md).
       # A failure here doesn't fail the deploy.
       - name: Tell search engines
-        if: env.KUBE_CONFIG != '' && vars.RDESK_SITE_URL != '' && vars.RDESK_INDEXNOW_KEY != ''
+        if: env.KUBE_CONFIG != '' && vars.TABDOOR_SITE_URL != '' && vars.TABDOOR_INDEXNOW_KEY != ''
         continue-on-error: true
         env:
-          RDESK_SITE_URL: ${{ vars.RDESK_SITE_URL }}
-          RDESK_INDEXNOW_KEY: ${{ vars.RDESK_INDEXNOW_KEY }}
+          TABDOOR_SITE_URL: ${{ vars.TABDOOR_SITE_URL }}
+          TABDOOR_INDEXNOW_KEY: ${{ vars.TABDOOR_INDEXNOW_KEY }}
         run: node deploy/indexnow.mjs

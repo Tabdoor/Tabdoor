@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Copy the latest agent release (file, signed manifest) from a GitHub release
-// into UPDATES_DIR, which the rdesk service serves at /updates/ for agents.
-// Settings in /etc/rdesk/updates.env (install-server.sh --updates-from):
+// into UPDATES_DIR, which the Tabdoor service serves at /updates/ for agents.
+// Settings in /etc/tabdoor/updates.env (install-server.sh --updates-from):
 //   UPDATES_REPO=owner/repo   UPDATES_TAG=nightly   GITHUB_TOKEN=... (private repos)
-//   UPDATES_DIR=/opt/rdesk/updates
-// Run by rdesk-updates-sync.timer. Agents check the manifest's signature
+//   UPDATES_DIR=/opt/tabdoor/updates
+// Run by tabdoor-updates-sync.timer. Agents check the manifest's signature
 // themselves; the size and SHA-256 checks here only catch broken downloads.
 
 import { createHash } from 'node:crypto';
@@ -14,7 +14,7 @@ import { join } from 'node:path';
 const PLATFORMS = ['linux-x86_64', 'windows-x86_64'];
 const repo = process.env.UPDATES_REPO ?? '';
 const tag = process.env.UPDATES_TAG || 'nightly';
-const dir = process.env.UPDATES_DIR || '/opt/rdesk/updates';
+const dir = process.env.UPDATES_DIR || '/opt/tabdoor/updates';
 const token = process.env.GITHUB_TOKEN ?? '';
 if (!repo) {
   // Not set up (e.g. the Kubernetes sidecar without UPDATES_REPO): nothing to do.
@@ -26,7 +26,7 @@ if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
   process.exit(2);
 }
 
-const headers = { 'user-agent': 'rdesk-updates-sync', 'x-github-api-version': '2022-11-28', ...(token ? { authorization: `Bearer ${token}` } : {}) };
+const headers = { 'user-agent': 'tabdoor-updates-sync', 'x-github-api-version': '2022-11-28', ...(token ? { authorization: `Bearer ${token}` } : {}) };
 
 async function get(url, accept) {
   const res = await fetch(url, { headers: { ...headers, accept } });

@@ -9,16 +9,16 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: rdesk
+  name: tabdoor
   annotations:
     # cert-manager.io/cluster-issuer: letsencrypt
 spec:
   ingressClassName: traefik
   tls:
-    - hosts: [rdesk.example.com]
-      secretName: rdesk-tls
+    - hosts: [tabdoor.example.com]
+      secretName: tabdoor-tls
   rules:
-    - host: rdesk.example.com
+    - host: tabdoor.example.com
       http:
         paths:
           - { path: /api, pathType: Prefix, backend: { service: { name: api, port: { name: http } } } }

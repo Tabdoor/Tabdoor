@@ -133,7 +133,7 @@ export default function DesktopPage() {
               size="lg"
               disabled={!device.online || linkOnly}
               title={linkOnly ? t('common.linkOnlyTitle') : device.online ? undefined : t('status.offline')}
-              onClick={() => window.open(`/c/${device.id}`, `rdesk-${device.id}`)}
+              onClick={() => window.open(`/c/${device.id}`, `tabdoor-${device.id}`)}
             >
               {t('common.connect')}
             </Button>
@@ -192,7 +192,7 @@ export default function DesktopPage() {
             variant="live"
             className="h-[52px] flex-1 text-base"
             disabled={!device.online || linkOnly}
-            onClick={() => window.open(`/c/${device.id}`, `rdesk-${device.id}`)}
+            onClick={() => window.open(`/c/${device.id}`, `tabdoor-${device.id}`)}
           >
             {t('desk.connectArrow')}
           </Button>

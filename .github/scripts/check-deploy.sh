@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks a running rdesk (API + web app behind a proxy) from the outside:
+# Checks a running Tabdoor (API + web app behind a proxy) from the outside:
 #   .github/scripts/check-deploy.sh http://127.0.0.1:8080
 # Extra curl options (e.g. -k --resolve …) in $CURL_OPTS.
 set -euo pipefail

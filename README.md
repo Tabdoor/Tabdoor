@@ -61,14 +61,14 @@ Development and production never share configuration:
 | | Development | Production (hosted service) |
 |---|---|---|
 | Where | Developer machine, localhost only | Dedicated server with its own domain |
-| Signal server | `127.0.0.1:8080`, no TLS, no TURN | systemd `rdesk-signal`, behind Caddy (TLS) + coturn |
-| Settings | Built-in defaults | `/etc/rdesk/signal.env`, generated on the server |
-| Agent build | `cargo build` (debug) | `RDESK_PROD_SIGNAL_URL=wss://<domain> cargo build --release` |
+| Signal server | `127.0.0.1:8080`, no TLS, no TURN | systemd `tabdoor-signal`, behind Caddy (TLS) + coturn |
+| Settings | Built-in defaults | `/etc/tabdoor/signal.env`, generated on the server |
+| Agent build | `cargo build` (debug) | `TABDOOR_PROD_SIGNAL_URL=wss://<domain> cargo build --release` |
 | Agent profile | `dev` → `~/.config/tabdoor/dev.json` | `prod` → `~/.config/tabdoor/prod.json` |
 
 Debug builds default to the `dev` profile and release builds to `prod`
-(override with `--profile` or `RDESK_PROFILE`). Each profile has its own device
-id, key and service URL. A release build without `RDESK_PROD_SIGNAL_URL`
+(override with `--profile` or `TABDOOR_PROFILE`). Each profile has its own device
+id, key and service URL. A release build without `TABDOOR_PROD_SIGNAL_URL`
 refuses to `init` instead of guessing. Real `*.env` files and `deploy/local/`
 are git-ignored; commit only templates with `example.com` placeholders.
 
@@ -80,11 +80,11 @@ Requirements: Rust (rustup), Node 20+, PostgreSQL, GStreamer, and for the virtua
 sudo apt install build-essential pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
   libgstreamer-plugins-bad1.0-dev gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-x \
   gstreamer1.0-nice x11-xserver-utils xvfb xfce4 postgresql
-sudo -u postgres createuser -s "$USER" && createdb rdesk_dev && createdb rdesk_test
+sudo -u postgres createuser -s "$USER" && createdb tabdoor_dev && createdb tabdoor_test
 ```
 
 ```bash
-export DATABASE_URL=postgresql:///rdesk_dev
+export DATABASE_URL=postgresql:///tabdoor_dev
 scripts/dev.sh      # signal server + virtual desktop on :20 + dev agent; prints the link
 ```
 
@@ -105,8 +105,8 @@ The service and web app are a pnpm workspace (`pnpm install`, `pnpm -r build`).
 For working on the web app, `pnpm dev:web` runs Vite with hot reload and proxies
 `/api` and `/ws` to the service on :8080.
 
-Tests: `TEST_DATABASE_URL=postgresql:///rdesk_test pnpm --filter @rdesk/server test`
-(it wipes that database), `pnpm --filter @rdesk/web test` (type check) and
+Tests: `TEST_DATABASE_URL=postgresql:///tabdoor_test pnpm --filter @tabdoor/server test`
+(it wipes that database), `pnpm --filter @tabdoor/web test` (type check) and
 `cargo test` in `agent/`.
 
 Agent options (`tabdoor-agent run --help`): `--display`, `--encoder auto|software|openh264|x264|va|nvenc`,
@@ -118,8 +118,8 @@ Agent options (`tabdoor-agent run --help`): `--display`, `--encoder auto|softwar
 By default the web app is the plain open-source build: `/` opens the login
 page, and there is no landing page, blog, pricing or legal text (the help
 center, `/help/`, is in every build). A service
-that sells plans builds it with `RDESK_OPERATOR_NAME`, `RDESK_OPERATOR_EMAIL`
-and `RDESK_OPERATOR_COUNTRY` set (build arguments of `apps/web/Dockerfile`),
+that sells plans builds it with `TABDOOR_OPERATOR_NAME`, `TABDOOR_OPERATOR_EMAIL`
+and `TABDOOR_OPERATOR_COUNTRY` set (build arguments of `apps/web/Dockerfile`),
 which adds the landing page, the pricing page, the blog and the terms, privacy and
 refund pages, and runs the server with `PLAN_LIMITS=on`.
 
@@ -127,14 +127,14 @@ On a dedicated server (not a developer machine), with DNS records for the
 domain **and** `turn.<domain>` pointing at it:
 
 ```bash
-sudo deploy/server/install-server.sh --domain rdesk.example.com
+sudo deploy/server/install-server.sh --domain tabdoor.example.com
 ```
 
 Needs Node.js 22+. This builds the service and web app (pnpm, in
-`/opt/rdesk/build`), installs them to `/opt/rdesk/server` and `/opt/rdesk/web`
-(systemd `rdesk-signal`, user `rdesk`), sets up PostgreSQL (database and role
-`rdesk` with a generated password) and applies the Prisma migrations, Caddy for
-TLS, and coturn for TURN, and generates the secrets into `/etc/rdesk/signal.env`.
+`/opt/tabdoor/build`), installs them to `/opt/tabdoor/server` and `/opt/tabdoor/web`
+(systemd `tabdoor-signal`, user `tabdoor`), sets up PostgreSQL (database and role
+`tabdoor` with a generated password) and applies the Prisma migrations, Caddy for
+TLS, and coturn for TURN, and generates the secrets into `/etc/tabdoor/signal.env`.
 Re-run it to update; secrets are kept.
 Open ports 80, 443, 3478 tcp/udp, 5349 tcp and 49152–65535/udp.
 
@@ -143,7 +143,7 @@ that let nothing else through (VPNs such as Cloudflare WARP mangle UDP; strict
 firewalls only pass TLS on 443). nginx owns port 443 and routes by hostname
 without decrypting: `turn.<domain>` goes to coturn, everything else to Caddy
 (on 8443, with the PROXY protocol so the client address survives). Caddy also
-keeps the TURN hostname's certificate, which `rdesk-turn-cert` copies to coturn daily.
+keeps the TURN hostname's certificate, which `tabdoor-turn-cert` copies to coturn daily.
 The viewer's connection menu (the coloured dot in the toolbar, "More" on phones)
 can force the relay, as can `?relay=1` on a connect link (before the `#`), or rule
 it out ("Direct only": neither side is given a relay); the
@@ -162,15 +162,15 @@ good mainland routes, such as CN2 GIA, work well). Put a relay on its own small
 server with the service's `TURN_SECRET`:
 
 ```bash
-sudo TURN_SECRET=<the service's TURN_SECRET> deploy/turn/install-turn.sh --domain turn-hk.rdesk.example.com
+sudo TURN_SECRET=<the service's TURN_SECRET> deploy/turn/install-turn.sh --domain turn-hk.tabdoor.example.com
 ```
 
 and add the relay it prints to `TURN_RELAYS`, under a name people recognise
 (`Singapore=turn:…,turn:…;Hong Kong=turn:…`). Each person picks a relay in
 their account (Account → Relay), or leaves it at *Nearest*: the browser then
 measures every relay (the time to get a relay address) while connecting, and
-uses the nearest; the names of one relay (say `rdesk.example.com` for UDP and
-`turn.rdesk.example.com` for TLS) are grouped by the address they lead to.
+uses the nearest; the names of one relay (say `tabdoor.example.com` for UDP and
+`turn.tabdoor.example.com` for TLS) are grouped by the address they lead to.
 Remote machines get the same relays as the browser, and check the certificate
 of a `turns:` relay as they do the service's (public CAs, plus the one given
 with `--ca-file`). `TURN_URLS`, the older
@@ -183,7 +183,7 @@ to the service: set `RELAY_TOKEN`, and have each relay send a heartbeat every
 ```bash
 curl -fsS -H "Authorization: Bearer $RELAY_TOKEN" -H 'content-type: application/json' \
   --data '{"id":"ap-tokyo-1","name":"Tokyo","region":"ap-tokyo","urls":["turn:203.0.113.7:3478?transport=udp","turn:203.0.113.7:3478?transport=tcp"]}' \
-  https://rdesk.example.com/api/relays/heartbeat
+  https://tabdoor.example.com/api/relays/heartbeat
 ```
 
 and `{"id":"ap-tokyo-1","leaving":true}` when it shuts down. A relay is offered
@@ -197,21 +197,21 @@ refreshed hourly), and TURN may relay to private addresses. Everything that
 connects must trust that CA, whose root certificate is served over plain HTTP:
 
 ```bash
-sudo deploy/server/install-server.sh --domain rdesk.example.com --lan
-curl -o rdesk-ca.crt http://rdesk.example.com/rdesk-ca.crt   # compare the SHA-256 the installer printed
+sudo deploy/server/install-server.sh --domain tabdoor.example.com --lan
+curl -o tabdoor-ca.crt http://tabdoor.example.com/tabdoor-ca.crt   # compare the SHA-256 the installer printed
 ```
 
 - Browser machine: add it to the system trust store (macOS: `sudo security
   add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain
-  rdesk-ca.crt`; Chrome uses the system store), then restart the browser.
-- Agents: `install.sh --ca-file rdesk-ca.crt`, or `tabdoor-agent --profile prod
-  trust-ca rdesk-ca.crt` and restart. The agent keeps it in its config and trusts
+  tabdoor-ca.crt`; Chrome uses the system store), then restart the browser.
+- Agents: `install.sh --ca-file tabdoor-ca.crt`, or `tabdoor-agent --profile prod
+  trust-ca tabdoor-ca.crt` and restart. The agent keeps it in its config and trusts
   it next to the public CAs.
 
 Then build the agent that end users install:
 
 ```bash
-cd agent && RDESK_PROD_SIGNAL_URL=wss://rdesk.example.com cargo build --release
+cd agent && TABDOOR_PROD_SIGNAL_URL=wss://tabdoor.example.com cargo build --release
 ```
 
 ### With Docker
@@ -242,20 +242,20 @@ docker compose --profile turn --profile updates up -d --build   # plus TURN and 
   `turn`, so TURN may relay to LAN addresses. Caddy then issues certificates
   from its own CA:
   - Browsers need to trust that CA; its certificate is at
-    `http://<domain>/rdesk-ca.crt`.
+    `http://<domain>/tabdoor-ca.crt`.
   - Agents get it from the dashboard's install command.
 
 The two images can also be run separately, for example on a container
 platform. Build both from the repository root (the pnpm workspace):
 
 ```bash
-docker build -f apps/server/Dockerfile -t rdesk-api .
-docker build -f apps/web/Dockerfile -t rdesk-web .
+docker build -f apps/server/Dockerfile -t tabdoor-api .
+docker build -f apps/web/Dockerfile -t tabdoor-web .
 ```
 
-- **`rdesk-api`:** needs only `DATABASE_URL`, applies migrations on start,
+- **`tabdoor-api`:** needs only `DATABASE_URL`, applies migrations on start,
   and serves plain HTTP on 8080.
-- **`rdesk-web`:** serves the app with nginx on 8080. The app's own
+- **`tabdoor-web`:** serves the app with nginx on 8080. The app's own
   paths get `app.html`, and unknown ones the same page with a 404 status;
   hashed assets are cached for good.
 - **In front:** a proxy that routes like `routes.caddy` and terminates TLS,
@@ -277,10 +277,10 @@ docker build -f apps/web/Dockerfile -t rdesk-web .
 - **An Ingress for Traefik:** API paths go to `api`, everything else to
   `web`, on one domain.
 - **`turn.yaml`:** optional. A DaemonSet: coturn on the host network of every
-  node labelled `rdesk/turn=true`, because TURN needs a large UDP port range
+  node labelled `tabdoor/turn=true`, because TURN needs a large UDP port range
   that a Service can't expose. List each of those nodes in `TURN_RELAYS`.
   Replacing the earlier single-relay Deployment: delete it first
-  (`kubectl -n rdesk delete deployment turn`), or both bind port 3478.
+  (`kubectl -n tabdoor delete deployment turn`), or both bind port 3478.
 
 ```bash
 cd deploy/k8s
@@ -289,23 +289,23 @@ cp secrets.env.example secrets.env     # DB_PASSWORD, TURN_SECRET, GITHUB_TOKEN
 kubectl apply -k .
 ```
 
-- **Images:** CI publishes `ghcr.io/<owner>/rdesk-api` and `rdesk-web`
+- **Images:** CI publishes `ghcr.io/<owner>/tabdoor-api` and `tabdoor-web`
   (`:latest` and `:<commit>`) on every push to `main`. While those
   packages are private on GitHub, the cluster needs a pull secret:
-  - `kubectl -n rdesk create secret docker-registry ghcr
+  - `kubectl -n tabdoor create secret docker-registry ghcr
     --docker-server=ghcr.io --docker-username=<user>
     --docker-password=<token with read:packages>`;
   - the pods already refer to a secret named `ghcr`. Or push the images to
     your own registry and set it under `images:` in `kustomization.yaml`.
 - **HTTPS:** cert-manager (the annotation in `ingress.yaml`, certificate in
-  the `rdesk-tls` Secret), or Traefik's own ACME resolver.
+  the `tabdoor-tls` Secret), or Traefik's own ACME resolver.
 - **Deploying from CI** (optional): after publishing, CI can point the
   cluster at the new images. Once, with `kubectl` on your cluster:
   ```bash
   deploy/k8s/deploy-access.sh   # a deploy-only account and its kubeconfig
-  gh secret set KUBE_CONFIG < rdesk-deploy.kubeconfig && rm rdesk-deploy.kubeconfig
+  gh secret set KUBE_CONFIG < tabdoor-deploy.kubeconfig && rm tabdoor-deploy.kubeconfig
   ```
-  The account can only change and watch Deployments in `rdesk`. A push then
+  The account can only change and watch Deployments in `tabdoor`. A push then
   updates whatever changed (the API only when its sources did, since restarting
   it drops sessions) and undoes a rollout that doesn't come up. A build older
   than what runs is skipped; to go back, revert the commit. Manifest changes
@@ -428,7 +428,7 @@ node dist/cli.js plans
 node dist/cli.js workspaces someone@example.com
 node dist/cli.js set-plan someone@example.com pro      # their personal workspace
 node dist/cli.js set-plan <workspace-id> team
-# on Kubernetes: kubectl -n rdesk exec deploy/api -c api -- node dist/cli.js …
+# on Kubernetes: kubectl -n tabdoor exec deploy/api -c api -- node dist/cli.js …
 ```
 
 `RELAY_POLICY` decides who gets TURN credentials: `all` (every session; the
@@ -444,7 +444,7 @@ so it is an allowance, not billing-grade metering.
 ## Single-file agent (Linux)
 
 ```bash
-RDESK_PROD_SIGNAL_URL=wss://rdesk.example.com packaging/linux/build-bundle.sh
+TABDOOR_PROD_SIGNAL_URL=wss://tabdoor.example.com packaging/linux/build-bundle.sh
 # -> dist/tabdoor-agent-linux-x86_64 (~20 MB)
 ```
 
@@ -504,8 +504,8 @@ It installs the service for the user who ran sudo (or `--user alice`), creates
 the device id and key, and prints the connect link. `--desktop` adds a
 headless Xorg (dummy driver, resizable) + XFCE; leave it off to share an
 existing X session. Add `--signal wss://…` if the build has no service URL
-built in (repository variable `RDESK_PROD_SIGNAL_URL` unset), and `--ca-file
-rdesk-ca.crt` for a server installed with `--lan`. The agent runs with the
+built in (repository variable `TABDOOR_PROD_SIGNAL_URL` unset), and `--ca-file
+tabdoor-ca.crt` for a server installed with `--lan`. The agent runs with the
 `prod` profile.
 
 On Windows: unzip `tabdoor-agent-windows-x86_64.zip` and run
@@ -525,7 +525,7 @@ tabdoor-agent status
 ```
 ● Tabdoor agent: Online, being viewed
   Viewer     Alice, for 12 min
-  Service    https://rdesk.example.com
+  Service    https://tabdoor.example.com
   Account    Acme (its members can connect from the dashboard)
   Desktop id …
   Version    0.1.0
@@ -577,10 +577,10 @@ remove it there.
 
 Built on Windows (or by `.github/workflows/windows.yml`, which uploads the zip
 as a workflow artifact and takes the service URL from the repository variable
-`RDESK_PROD_SIGNAL_URL`):
+`TABDOOR_PROD_SIGNAL_URL`):
 
 ```powershell
-$env:RDESK_PROD_SIGNAL_URL = "wss://rdesk.example.com"
+$env:TABDOOR_PROD_SIGNAL_URL = "wss://tabdoor.example.com"
 packaging\windows\build-package.ps1
 # -> dist\tabdoor-agent-windows-x86_64.zip: tabdoor-agent.exe, GStreamer DLLs + plugins, install.ps1
 ```
@@ -642,7 +642,7 @@ a throwaway key: uninstall the old one before installing a newer build.
 Building locally needs JDK 17, the Android SDK (platform 35) and Gradle 8.10+:
 `cd android && gradle testDebugUnitTest assembleDebug`.
 
-**Set up.** Enter the server (`https://rdesk.example.com`, or
+**Set up.** Enter the server (`https://tabdoor.example.com`, or
 `http://10.0.2.2:8080` for a local dev server from the emulator) and,
 optionally, a dashboard token (`rdt_…`) to add the phone to an account; Save.
 The app creates the device id and key on the phone. "Copy link" / "Send link…"
@@ -690,10 +690,10 @@ Agents update themselves from builds CI signed:
   code. Make a key pair with
   `tabdoor-agent release-keygen --out <file>` (the public key goes into
   `release-keys.txt`, the private key into the secret; keep a backup of it).
-- **Serving:** the server serves `UPDATES_DIR` (default `/opt/rdesk/updates`)
+- **Serving:** the server serves `UPDATES_DIR` (default `/opt/tabdoor/updates`)
   at `/updates/`. `install-server.sh --updates-from owner/repo` fills it from
-  that repository's `nightly` release every 15 minutes (`rdesk-updates-sync`;
-  for a private repository, set `GITHUB_TOKEN` in `/etc/rdesk/updates.env`).
+  that repository's `nightly` release every 15 minutes (`tabdoor-updates-sync`;
+  for a private repository, set `GITHUB_TOKEN` in `/etc/tabdoor/updates.env`).
 - **Agents** check 2 minutes after starting and then every 30–45 minutes, unless
   "Install updates automatically" is off in the desktop's settings.
   "Update now" (dashboard, desktop settings) checks right away. A newer build
@@ -704,7 +704,7 @@ Agents update themselves from builds CI signed:
     from there and switches itself to it.
 
   A staged build that keeps failing to start is set aside. Local builds (no
-  `RDESK_BUILD`) never update. Re-running the installer replaces any staged
+  `TABDOOR_BUILD`) never update. Re-running the installer replaces any staged
   updates with the installed build.
 
 ## Measuring latency
@@ -728,7 +728,7 @@ a list of network conditions (netem on `lo` when everything runs on this
 machine, via sudo) and prints a table:
 
 ```bash
-node bench/latency.mjs --link "$(RDESK_PROFILE=dev agent/target/debug/tabdoor-agent link)" --animate :20 --out bench/run.json
+node bench/latency.mjs --link "$(TABDOOR_PROFILE=dev agent/target/debug/tabdoor-agent link)" --animate :20 --out bench/run.json
 ```
 
 `--animate :20` opens `bench/clock.html` on the remote display so every frame
@@ -811,7 +811,7 @@ doesn't cut the sound.
   copy offers both. Pasting uses the browser's
   `paste` event, so Cmd/Ctrl+V needs no permission prompt; on a Mac, Command is
   sent as Ctrl so Cmd+C/V/X/Z work as expected (force with localStorage
-  `rdesk.macKeys` = `1`/`0`; a side effect is that Mac users can't send the
+  `tabdoor.macKeys` = `1`/`0`; a side effect is that Mac users can't send the
   Super key). Browser-reserved shortcuts like Cmd+W/Q/T only reach the remote in
   fullscreen (keyboard lock, Chromium only). Clipboard polling can time out on
   some X servers (e.g. xrdp sessions).

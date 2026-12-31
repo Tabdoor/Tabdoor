@@ -1,18 +1,18 @@
 # The account CI deploys with (.github/workflows/docker.yml): it may change the
-# images of rdesk's Deployments and watch them roll out, and run the Jobs that
+# images of Tabdoor's Deployments and watch them roll out, and run the Jobs that
 # pull a new image first (.github/scripts/deploy-images.sh), nothing else. Not part
 # of kustomization.yaml; deploy-access.sh applies it and makes its kubeconfig.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: deployer
-  namespace: rdesk
+  namespace: tabdoor
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: deployer
-  namespace: rdesk
+  namespace: tabdoor
 rules:
   - apiGroups: [apps]
     resources: [deployments]
@@ -30,11 +30,11 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: deployer
-  namespace: rdesk
+  namespace: tabdoor
 subjects:
   - kind: ServiceAccount
     name: deployer
-    namespace: rdesk
+    namespace: tabdoor
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -46,7 +46,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: deployer-token
-  namespace: rdesk
+  namespace: tabdoor
   annotations:
     kubernetes.io/service-account.name: deployer
 type: kubernetes.io/service-account-token

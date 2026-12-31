@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tabdoor agent installer (Debian 12+/Ubuntu 22.04+).
 #
-#   sudo ./install.sh --user alice [--signal wss://tabdoor.example.com] [--binary ./tabdoor-agent] [--desktop] [--ca-file rdesk-ca.crt] [--no-tray]
+#   sudo ./install.sh --user alice [--signal wss://tabdoor.example.com] [--binary ./tabdoor-agent] [--desktop] [--ca-file tabdoor-ca.crt] [--no-tray]
 #   sudo ./install.sh --uninstall [--user alice] [--purge]
 #
 # The agent carries this script and runs it for `sudo tabdoor-agent install …`
@@ -9,7 +9,7 @@
 #
 # --user     defaults to the user who ran sudo.
 # --signal   service URL; only needed if the binary wasn't built with
-#            RDESK_PROD_SIGNAL_URL (release builds for the hosted service are).
+#            TABDOOR_PROD_SIGNAL_URL (release builds for the hosted service are).
 # --desktop  also installs a headless X server (dummy driver) + XFCE, for
 #            servers without a desktop. Omit it to share an existing X session.
 #            The agent opens the XFCE session when a browser connects; logging
@@ -167,7 +167,7 @@ if [[ $UNINSTALL -eq 1 ]]; then
 fi
 [[ -x "$BINARY" ]] || { echo "agent binary not found: $BINARY" >&2; exit 1; }
 if [[ -n "$CA_FILE" ]]; then
-  [[ -f "$CA_FILE" ]] || { echo "--ca-file: no such file: $CA_FILE (download it: curl -o rdesk-ca.crt http://<domain>/rdesk-ca.crt)" >&2; exit 1; }
+  [[ -f "$CA_FILE" ]] || { echo "--ca-file: no such file: $CA_FILE (download it: curl -o tabdoor-ca.crt http://<domain>/tabdoor-ca.crt)" >&2; exit 1; }
   grep -q -- '-----BEGIN CERTIFICATE-----' "$CA_FILE" || { echo "--ca-file: not a PEM certificate: $CA_FILE" >&2; exit 1; }
 fi
 
@@ -178,9 +178,9 @@ echo "==> Installing runtime packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 # xrandr/cvt (resizing) always; GStreamer only for a plain binary, since the
-# single-file build ends with the RDESKPK1 marker and brings its own.
+# single-file build ends with the TABDOOR1 marker and brings its own.
 PKGS=(x11-xserver-utils x11-utils)
-if [[ "$(tail -c 8 "$BINARY" | tr -d '\0')" != RDESKPK1 ]]; then
+if [[ "$(tail -c 8 "$BINARY" | tr -d '\0')" != TABDOOR1 ]]; then
   PKGS+=(gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly
     gstreamer1.0-x gstreamer1.0-nice gstreamer1.0-pulseaudio)
 fi

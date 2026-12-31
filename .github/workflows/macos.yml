@@ -26,8 +26,8 @@ jobs:
 
       - name: Build number
         run: |
-          echo "RDESK_BUILD=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
-          echo "RDESK_COMMIT=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+          echo "TABDOOR_BUILD=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          echo "TABDOOR_COMMIT=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
 
       - name: Install GStreamer (Homebrew)
         run: |
@@ -46,7 +46,7 @@ jobs:
       - name: Build
         working-directory: agent
         env:
-          RDESK_PROD_SIGNAL_URL: ${{ vars.RDESK_PROD_SIGNAL_URL }}
+          TABDOOR_PROD_SIGNAL_URL: ${{ vars.TABDOOR_PROD_SIGNAL_URL }}
         run: |
           cargo build --release
           cp target/release/tabdoor-agent ../tabdoor-agent-macos-arm64
