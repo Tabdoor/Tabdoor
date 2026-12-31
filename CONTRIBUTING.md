@@ -26,8 +26,8 @@ The [README](README.md#develop-locally) covers the setup. In short:
 
 ```bash
 pnpm install
-TEST_DATABASE_URL=postgresql:///rdesk_test pnpm --filter @rdesk/server test   # wipes that database
-pnpm --filter @rdesk/web test                                                  # type check
+TEST_DATABASE_URL=postgresql:///tabdoor_test pnpm --filter @tabdoor/server test   # wipes that database
+pnpm --filter @tabdoor/web test                                                  # type check
 (cd agent && cargo test)
 ```
 
@@ -40,7 +40,7 @@ Run the tests for the parts you changed before you open the pull request.
 - Say in the description why, and how you checked it. For UI changes, add a
   screenshot.
 - Keep personal configuration out: no real IP addresses, host names, keys or
-  device ids. Use placeholders such as `rdesk.example.com`. CI scans every
+  device ids. Use placeholders such as `tabdoor.example.com`. CI scans every
   commit for secrets.
 - New user-facing text goes into all three languages (English, Chinese,
   Russian) in `apps/web/src/lib/locales/`. If you can't translate, leave the

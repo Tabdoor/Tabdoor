@@ -1,21 +1,21 @@
-# The rdesk service (signaling, accounts API, web app) for the hosted service.
-# Installed by install-server.sh; settings in /etc/rdesk/signal.env.
+# The Tabdoor service (signaling, accounts API, web app) for the hosted service.
+# Installed by install-server.sh; settings in /etc/tabdoor/signal.env.
 [Unit]
-Description=rdesk service
+Description=tabdoor service
 After=network-online.target postgresql.service
 Wants=network-online.target
 Requires=postgresql.service
 
 [Service]
-User=rdesk
-Group=rdesk
-WorkingDirectory=/opt/rdesk/server
-EnvironmentFile=/etc/rdesk/signal.env
+User=tabdoor
+Group=tabdoor
+WorkingDirectory=/opt/tabdoor/server
+EnvironmentFile=/etc/tabdoor/signal.env
 Environment=NODE_ENV=production
 ExecStart=/usr/bin/node --enable-source-maps dist/main.js
 Restart=always
-# /var/lib/rdesk: the old device ownership file (STATE_FILE), imported once.
-StateDirectory=rdesk
+# /var/lib/tabdoor: the old device ownership file (STATE_FILE), imported once.
+StateDirectory=tabdoor
 StateDirectoryMode=0700
 RestartSec=2
 NoNewPrivileges=true

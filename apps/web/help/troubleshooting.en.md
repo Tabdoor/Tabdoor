@@ -1,5 +1,6 @@
 ---
 title: Troubleshooting
+seo: Fix a remote desktop that is offline or slow · Tabdoor
 description: What the messages mean, and what to do when a desktop is offline, slow or not listening.
 ---
 

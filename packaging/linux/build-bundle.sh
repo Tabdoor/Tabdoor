@@ -2,7 +2,7 @@
 # Build the single-file Linux agent: dist/tabdoor-agent-linux-<arch>
 #
 #   packaging/linux/build-bundle.sh                   # agent built for the dev service
-#   RDESK_PROD_SIGNAL_URL=wss://tabdoor.example.com packaging/linux/build-bundle.sh
+#   TABDOOR_PROD_SIGNAL_URL=wss://tabdoor.example.com packaging/linux/build-bundle.sh
 #
 # The file is a small launcher (packaging/linux/launcher) with the release
 # agent, the GStreamer plugins it uses and every library they need appended
@@ -159,7 +159,7 @@ LEN="$(stat -c %s "$PAYLOAD")"
 mkdir -p "$ROOT/dist"
 {
   cat "$ROOT/packaging/linux/launcher/target/release/tabdoor-launcher" "$PAYLOAD"
-  printf '%s%020d%s' "$ID" "$LEN" RDESKPK1 # trailer read by the launcher
+  printf '%s%020d%s' "$ID" "$LEN" TABDOOR1 # trailer read by the launcher
 } >"$OUT.tmp"
 chmod 0755 "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"

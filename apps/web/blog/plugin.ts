@@ -23,13 +23,13 @@
 // quote. The newest post leads the listing.
 //
 // Listing pages (/blog/, /zh/blog/, /ru/blog/), RSS feeds and, when
-// RDESK_SITE_URL is set at build time, a sitemap.xml, robots.txt and canonical
+// TABDOOR_SITE_URL is set at build time, a sitemap.xml, robots.txt and canonical
 // links are generated too. `pnpm dev` serves the same pages from memory.
 //
 // Search engines, all optional and set at build time (see deploy/SEO.md):
-//   RDESK_GOOGLE_SITE_VERIFICATION  Search Console's meta tag token
-//   RDESK_BING_SITE_VERIFICATION    Bing Webmaster Tools' msvalidate.01 token
-//   RDESK_INDEXNOW_KEY              serves /<key>.txt, so IndexNow pings
+//   TABDOOR_GOOGLE_SITE_VERIFICATION  Search Console's meta tag token
+//   TABDOOR_BING_SITE_VERIFICATION    Bing Webmaster Tools' msvalidate.01 token
+//   TABDOOR_INDEXNOW_KEY              serves /<key>.txt, so IndexNow pings
 //                                   (deploy/indexnow.mjs) are accepted
 // The verification tags go on every blog page and on the app's index.html.
 //
@@ -44,10 +44,10 @@
 //
 // Legal pages (legal/*.md -> /legal/<name>/: terms, privacy, refunds), in
 // English, fill in the operator's details:
-//   RDESK_OPERATOR_NAME     who runs the service (a person's or company's legal name)
-//   RDESK_OPERATOR_EMAIL    contact address for support, privacy and refunds
-//   RDESK_OPERATOR_COUNTRY  whose law governs the terms, e.g. "Germany"
-//   RDESK_OPERATOR_ADDRESS  optional postal address
+//   TABDOOR_OPERATOR_NAME     who runs the service (a person's or company's legal name)
+//   TABDOOR_OPERATOR_EMAIL    contact address for support, privacy and refunds
+//   TABDOOR_OPERATOR_COUNTRY  whose law governs the terms, e.g. "Germany"
+//   TABDOOR_OPERATOR_ADDRESS  optional postal address
 // The texts fill in {{name}}, {{email}}, {{country}}, {{address}} and {{site}}.
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -80,7 +80,7 @@ const env = (k: string) => (process.env[k] ?? '').trim();
 const TOKEN = /^[A-Za-z0-9_-]{8,128}$/;
 function verification() {
   const tags: string[] = [];
-  for (const [name, k] of [['google-site-verification', 'RDESK_GOOGLE_SITE_VERIFICATION'], ['msvalidate.01', 'RDESK_BING_SITE_VERIFICATION']]) {
+  for (const [name, k] of [['google-site-verification', 'TABDOOR_GOOGLE_SITE_VERIFICATION'], ['msvalidate.01', 'TABDOOR_BING_SITE_VERIFICATION']]) {
     const v = env(k);
     if (!v) continue;
     if (!TOKEN.test(v)) throw new Error(`${k}: expected the token alone, not the whole <meta> tag`);
@@ -91,11 +91,11 @@ function verification() {
 
 /** The service's operator, from the environment; null (no legal pages) unless name, email and country are all set. */
 function operator() {
-  const o = { name: env('RDESK_OPERATOR_NAME'), email: env('RDESK_OPERATOR_EMAIL'), country: env('RDESK_OPERATOR_COUNTRY'), address: env('RDESK_OPERATOR_ADDRESS') };
+  const o = { name: env('TABDOOR_OPERATOR_NAME'), email: env('TABDOOR_OPERATOR_EMAIL'), country: env('TABDOOR_OPERATOR_COUNTRY'), address: env('TABDOOR_OPERATOR_ADDRESS') };
   const set = [o.name, o.email, o.country].filter(Boolean).length;
   if (set === 0) return null;
-  if (set < 3) throw new Error('RDESK_OPERATOR_NAME, RDESK_OPERATOR_EMAIL and RDESK_OPERATOR_COUNTRY go together: set all three, or none');
-  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(o.email)) throw new Error('RDESK_OPERATOR_EMAIL: expected an email address');
+  if (set < 3) throw new Error('TABDOOR_OPERATOR_NAME, TABDOOR_OPERATOR_EMAIL and TABDOOR_OPERATOR_COUNTRY go together: set all three, or none');
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(o.email)) throw new Error('TABDOOR_OPERATOR_EMAIL: expected an email address');
   return o;
 }
 type Operator = NonNullable<ReturnType<typeof operator>>;
@@ -126,7 +126,7 @@ const UI = {
     features: 'Features', speed: 'Speed', pricing: 'Pricing', help: 'Help', blog: 'Blog', login: 'Log in', signup: 'Sign up',
     langs: 'Language', sections: 'Sections', footerLinks: 'Footer links', footer: 'Open source under AGPLv3',
     terms: 'Terms', privacy: 'Privacy', refunds: 'Refunds', updated: 'Last updated',
-    blogTitle: 'Tabdoor blog', kicker: 'News and stories', h1a: 'What we’re building,', h1b: 'and how people use it.',
+    blogTitle: 'Tabdoor blog', blogSeo: 'Tabdoor blog: remote desktop for Linux servers and Windows PCs', kicker: 'News and stories', h1a: 'What we’re building,', h1b: 'and how people use it.',
     lede: 'New features, beta updates, and the real problems developers and teams solve with Tabdoor.',
     all: 'All', categories: 'Categories', rss: 'RSS feed',
     cat: { launch: 'Product news', guide: 'Guides', story: 'Use cases' },
@@ -143,7 +143,7 @@ const UI = {
     features: '功能', speed: '速度', pricing: '价格', help: '帮助', blog: '博客', login: '登录', signup: '注册',
     langs: '语言', sections: '页面导航', footerLinks: '页脚链接', footer: '以 AGPLv3 开源',
     terms: '服务条款', privacy: '隐私政策', refunds: '退款政策', updated: '最后更新',
-    blogTitle: 'Tabdoor 博客', kicker: '产品动态与使用故事', h1a: 'Tabdoor 在做什么，', h1b: '大家怎么用它。',
+    blogTitle: 'Tabdoor 博客', blogSeo: 'Tabdoor 博客：Linux 服务器和 Windows 电脑的远程桌面', kicker: '产品动态与使用故事', h1a: 'Tabdoor 在做什么，', h1b: '大家怎么用它。',
     lede: '新功能、测试版进展，以及开发者和团队拿 Tabdoor 解决问题的真实场景。',
     all: '全部', categories: '分类', rss: 'RSS 订阅',
     cat: { launch: '产品发布', guide: '指南', story: '使用场景' },
@@ -163,7 +163,7 @@ const UI = {
     features: 'Возможности', speed: 'Скорость', pricing: 'Цены', help: 'Помощь', blog: 'Блог', login: 'Войти', signup: 'Регистрация',
     langs: 'Язык', sections: 'Разделы', footerLinks: 'Ссылки внизу страницы', footer: 'Открытый код под AGPLv3',
     terms: 'Условия', privacy: 'Конфиденциальность', refunds: 'Возврат средств', updated: 'Обновлено',
-    blogTitle: 'Блог Tabdoor', kicker: 'Новости и истории', h1a: 'Что мы делаем', h1b: 'и как этим пользуются.',
+    blogTitle: 'Блог Tabdoor', blogSeo: 'Блог Tabdoor: удалённый доступ к Linux и Windows', kicker: 'Новости и истории', h1a: 'Что мы делаем', h1b: 'и как этим пользуются.',
     lede: 'Новые возможности, ход беты и реальные задачи, которые разработчики и команды решают с Tabdoor.',
     all: 'Все', categories: 'Рубрики', rss: 'RSS',
     cat: { launch: 'Новости продукта', guide: 'Руководства', story: 'Сценарии' },
@@ -459,7 +459,7 @@ function build(site: string): Map<string, string | Buffer> {
   for (const lang of LANGS) {
     const ui = UI[lang];
     const mine = posts.filter((p) => p.lang === lang);
-    out.set(`${base(lang).slice(1)}index.html`, page({ lang, path: base(lang), section: 'blog', title: ui.blogTitle, description: ui.lede, alternates: LANGS.map((l) => ({ lang: l, path: base(l) })), site, body: listing(lang, mine), type: 'website' }));
+    out.set(`${base(lang).slice(1)}index.html`, page({ lang, path: base(lang), section: 'blog', title: ui.blogSeo, description: ui.lede, alternates: LANGS.map((l) => ({ lang: l, path: base(l) })), site, body: listing(lang, mine), type: 'website' }));
 
     const link = (p: string) => (site ? site + p : p);
     const items = mine
@@ -475,20 +475,20 @@ function build(site: string): Map<string, string | Buffer> {
     out.set('sitemap.xml', `<?xml version="1.0" encoding="utf-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${site}${u}</loc>${updated.has(u) ? `<lastmod>${updated.get(u)}</lastmod>` : ''}</url>`).join('\n')}\n</urlset>\n`);
     out.set('robots.txt', `User-agent: *\nDisallow: /api/\nDisallow: /c/\nDisallow: /s/\nDisallow: /invite/\nSitemap: ${site}/sitemap.xml\n`);
   }
-  const indexNow = env('RDESK_INDEXNOW_KEY');
+  const indexNow = env('TABDOOR_INDEXNOW_KEY');
   if (indexNow) {
-    if (!/^[A-Za-z0-9-]{8,128}$/.test(indexNow)) throw new Error('RDESK_INDEXNOW_KEY: 8 to 128 letters, digits or dashes');
+    if (!/^[A-Za-z0-9-]{8,128}$/.test(indexNow)) throw new Error('TABDOOR_INDEXNOW_KEY: 8 to 128 letters, digits or dashes');
     out.set(`${indexNow}.txt`, indexNow);
   }
   return out;
 }
 
 export function blog(): Plugin {
-  const site = (process.env.RDESK_SITE_URL ?? '').replace(/\/+$/, '');
+  const site = (process.env.TABDOOR_SITE_URL ?? '').replace(/\/+$/, '');
   return {
-    name: 'rdesk-blog',
+    name: 'tabdoor-blog',
     // A hosted build (src/lib/hosted.ts): the landing page, prices and links to the legal pages.
-    config: () => ({ define: { __RDESK_HOSTED__: JSON.stringify(operator() !== null), __RDESK_SITE_URL__: JSON.stringify(site) } }),
+    config: () => ({ define: { __TABDOOR_HOSTED__: JSON.stringify(operator() !== null), __TABDOOR_SITE_URL__: JSON.stringify(site) } }),
     configureServer(server) {
       server.watcher.add(here);
       server.watcher.add(LEGAL);

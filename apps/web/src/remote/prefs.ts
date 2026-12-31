@@ -22,7 +22,7 @@ export interface Prefs {
 /** Fixed frame rates offered; above 60 only on a fast local network (the agent caps it). */
 export const FPS_CHOICES = [15, 30, 60, 120, 240] as const;
 
-const KEY = 'rdesk.view';
+const KEY = 'tabdoor.view';
 const DEFAULTS: Prefs = { route: 'auto', scale: 1, sound: false, picture: 'balanced', fps: null };
 
 export function loadPrefs(): Prefs {

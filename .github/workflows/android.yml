@@ -3,13 +3,13 @@
 # starts it on an emulator, and publishes tabdoor-agent-android.apk to the
 # nightly release.
 #
-# Signing: with the RDESK_ANDROID_KEYSTORE_B64 secret (base64 of a .jks) and
-# RDESK_ANDROID_KEYSTORE_PASSWORD (plus optional RDESK_ANDROID_KEY_ALIAS /
-# RDESK_ANDROID_KEY_PASSWORD), the published APK is a release build signed with
+# Signing: with the TABDOOR_ANDROID_KEYSTORE_B64 secret (base64 of a .jks) and
+# TABDOOR_ANDROID_KEYSTORE_PASSWORD (plus optional TABDOOR_ANDROID_KEY_ALIAS /
+# TABDOOR_ANDROID_KEY_PASSWORD), the published APK is a release build signed with
 # that key, so new builds install over old ones. Without them it's the debug
 # build, signed with this runner's throwaway debug key: uninstall before
 # installing a newer one.
-# The production server comes from the RDESK_PROD_SIGNAL_URL repository
+# The production server comes from the TABDOOR_PROD_SIGNAL_URL repository
 # variable (prefilled in the app), like the desktop agents.
 name: android
 
@@ -44,8 +44,8 @@ jobs:
       # Build number = commit time, so later commits always count as newer.
       - name: Build number
         run: |
-          echo "RDESK_BUILD=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
-          echo "RDESK_COMMIT=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+          echo "TABDOOR_BUILD=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          echo "TABDOOR_COMMIT=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
 
       - name: Unit tests
         working-directory: android
@@ -53,22 +53,22 @@ jobs:
 
       - name: Signing key
         env:
-          KEYSTORE_B64: ${{ secrets.RDESK_ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_B64: ${{ secrets.TABDOOR_ANDROID_KEYSTORE_B64 }}
         run: |
-          if [ -z "$KEYSTORE_B64" ]; then echo "No RDESK_ANDROID_KEYSTORE_B64 secret: publishing the debug build"; exit 0; fi
+          if [ -z "$KEYSTORE_B64" ]; then echo "No TABDOOR_ANDROID_KEYSTORE_B64 secret: publishing the debug build"; exit 0; fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "RDESK_ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "TABDOOR_ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: Build
         working-directory: android
         env:
-          RDESK_PROD_SIGNAL_URL: ${{ vars.RDESK_PROD_SIGNAL_URL }}
-          RDESK_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.RDESK_ANDROID_KEYSTORE_PASSWORD }}
-          RDESK_ANDROID_KEY_ALIAS: ${{ secrets.RDESK_ANDROID_KEY_ALIAS }}
-          RDESK_ANDROID_KEY_PASSWORD: ${{ secrets.RDESK_ANDROID_KEY_PASSWORD }}
+          TABDOOR_PROD_SIGNAL_URL: ${{ vars.TABDOOR_PROD_SIGNAL_URL }}
+          TABDOOR_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.TABDOOR_ANDROID_KEYSTORE_PASSWORD }}
+          TABDOOR_ANDROID_KEY_ALIAS: ${{ secrets.TABDOOR_ANDROID_KEY_ALIAS }}
+          TABDOOR_ANDROID_KEY_PASSWORD: ${{ secrets.TABDOOR_ANDROID_KEY_PASSWORD }}
         run: |
           mkdir -p ../dist
-          if [ -n "$RDESK_ANDROID_KEYSTORE" ]; then
+          if [ -n "$TABDOOR_ANDROID_KEYSTORE" ]; then
             gradle --no-daemon assembleRelease
             cp app/build/outputs/apk/release/app-release.apk ../dist/tabdoor-agent-android.apk
           else

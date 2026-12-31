@@ -1,5 +1,6 @@
 ---
 title: Getting started
+seo: Open a Linux or Windows desktop in your browser · Tabdoor
 description: What Tabdoor is, what your machine needs, and how to get its desktop into a browser tab.
 ---
 

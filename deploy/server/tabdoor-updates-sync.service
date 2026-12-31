@@ -1,0 +1,17 @@
+# Fetch the latest agent release for agents to update from (tabdoor-updates-sync.mjs).
+[Unit]
+Description=tabdoor: fetch agent updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=tabdoor
+Group=tabdoor
+EnvironmentFile=/etc/tabdoor/updates.env
+ExecStart=/usr/bin/node /usr/local/sbin/tabdoor-updates-sync.mjs
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/tabdoor/updates

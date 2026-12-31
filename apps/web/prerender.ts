@@ -2,7 +2,7 @@
 //
 // - dist/app.html: the app without content, for its own addresses (/login,
 //   /c/<id>, ...). docker/nginx.conf serves it.
-// - On a hosted build with RDESK_SITE_URL set, the landing page as HTML in each
+// - On a hosted build with TABDOOR_SITE_URL set, the landing page as HTML in each
 //   language: dist/index.html, dist/zh/index.html and dist/ru/index.html.
 //   Visitors and crawlers get the text without running any JavaScript; the app
 //   then takes over (src/main.tsx).
@@ -15,8 +15,8 @@ import { alternateLinks, esc, HREFLANG, jsonLd, landingPath, LANGS, REPO, social
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const dist = join(root, 'dist');
-const site = (process.env.RDESK_SITE_URL ?? '').trim().replace(/\/+$/, '');
-const hosted = Boolean((process.env.RDESK_OPERATOR_NAME ?? '').trim());
+const site = (process.env.TABDOOR_SITE_URL ?? '').trim().replace(/\/+$/, '');
+const hosted = Boolean((process.env.TABDOOR_OPERATOR_NAME ?? '').trim());
 
 /** Replace exactly one match, so a change to index.html can't quietly drop a tag. */
 function swap(html: string, from: RegExp, to: string) {
@@ -47,9 +47,9 @@ if (hosted && site) {
     // Hides the page before it's painted when this visitor gets something else:
     // the dashboard (src/pages/Home.tsx), or, at /, the language they chose or
     // their browser's (initialLang in src/lib/i18n.tsx).
-    const boot = `(function(){var h=false;try{h=localStorage.getItem('rdesk.signedin')==='1'}catch(e){}${
+    const boot = `(function(){var h=false;try{h=localStorage.getItem('tabdoor.signedin')==='1'}catch(e){}${
       lang === 'en'
-        ? `if(!h){var k=/^(en|zh|ru)$/,l=new URLSearchParams(location.search).get('lang');if(!k.test(l)){try{l=localStorage.getItem('rdesk.lang')}catch(e){}}if(!k.test(l)){l=(navigator.languages||[navigator.language]).map(function(x){return x.toLowerCase().split('-')[0]}).find(function(x){return k.test(x)})||'en'}h=l!=='en'}`
+        ? `if(!h){var k=/^(en|zh|ru)$/,l=new URLSearchParams(location.search).get('lang');if(!k.test(l)){try{l=localStorage.getItem('tabdoor.lang')}catch(e){}}if(!k.test(l)){l=(navigator.languages||[navigator.language]).map(function(x){return x.toLowerCase().split('-')[0]}).find(function(x){return k.test(x)})||'en'}h=l!=='en'}`
         : ''
     }if(h)document.documentElement.classList.add('booting')})()`;
     const head = [

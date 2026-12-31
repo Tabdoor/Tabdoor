@@ -30,10 +30,10 @@ export function installCommand(os: Os, token: string, setup: AgentSetup | null, 
   const ca = setup?.ca ?? null;
   const base = `${ca || !secure ? 'http' : 'https'}://${location.host}`;
   if (os === 'linux') {
-    const install = `sudo ./tabdoor-agent install${headless ? ' --desktop' : ''} --signal ${signal}${ca ? ' --ca-file rdesk-ca.crt' : ''} --token ${token}`;
-    if (!dl) return `${ca ? `echo ${ca} | base64 -d > rdesk-ca.crt && ` : ''}${install.replace('./tabdoor-agent', './tabdoor-agent-linux-x86_64')}`;
+    const install = `sudo ./tabdoor-agent install${headless ? ' --desktop' : ''} --signal ${signal}${ca ? ' --ca-file tabdoor-ca.crt' : ''} --token ${token}`;
+    if (!dl) return `${ca ? `echo ${ca} | base64 -d > tabdoor-ca.crt && ` : ''}${install.replace('./tabdoor-agent', './tabdoor-agent-linux-x86_64')}`;
     return [
-      ca ? `echo ${ca} | base64 -d > rdesk-ca.crt` : null,
+      ca ? `echo ${ca} | base64 -d > tabdoor-ca.crt` : null,
       `curl -fsSLo tabdoor-agent ${base}${dl.url}`,
       `echo "${dl.sha256}  tabdoor-agent" | sha256sum -c --quiet`,
       'chmod +x tabdoor-agent',
@@ -42,10 +42,8 @@ export function installCommand(os: Os, token: string, setup: AgentSetup | null, 
       .filter(Boolean)
       .join(' && ');
   }
-  const caFile = ca ? `[IO.File]::WriteAllBytes("$PWD\\rdesk-ca.crt", [Convert]::FromBase64String('${ca}')); ` : '';
-  // A server still offering a package from before the rename to Tabdoor.
-  const exe = dl?.file.startsWith('rdesk-') ? 'rdesk-agent.exe' : 'tabdoor-agent.exe';
-  const install = `.\\${exe} install --signal ${signal}${ca ? ' --ca-file rdesk-ca.crt' : ''} --token ${token}`;
+  const caFile = ca ? `[IO.File]::WriteAllBytes("$PWD\\tabdoor-ca.crt", [Convert]::FromBase64String('${ca}')); ` : '';
+  const install = `.\\tabdoor-agent.exe install --signal ${signal}${ca ? ' --ca-file tabdoor-ca.crt' : ''} --token ${token}`;
   if (!dl) return `${caFile}${install}`;
   return [
     "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'",

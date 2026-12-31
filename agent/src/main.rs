@@ -55,13 +55,13 @@ use media::{Encoder, IceServer, Links, MediaOpts, Peer, Transport};
 struct Cli {
     /// Environment profile; each has its own config ($XDG_CONFIG_HOME/tabdoor/<profile>.json)
     /// and default service. Debug builds default to "dev", release builds to "prod".
-    #[arg(long, global = true, env = "RDESK_PROFILE", default_value = DEFAULT_PROFILE)]
+    #[arg(long, global = true, env = "TABDOOR_PROFILE", default_value = DEFAULT_PROFILE)]
     profile: String,
     /// Config file path, overriding the profile's.
     #[arg(long, global = true)]
     config: Option<PathBuf>,
     /// Append logs to this file instead of writing them to the terminal.
-    #[arg(long, global = true, env = "RDESK_LOG_FILE")]
+    #[arg(long, global = true, env = "TABDOOR_LOG_FILE")]
     log_file: Option<PathBuf>,
     #[command(subcommand)]
     cmd: Cmd,
@@ -222,14 +222,14 @@ enum Cmd {
 const DEFAULT_PROFILE: &str = if cfg!(debug_assertions) { "dev" } else { "prod" };
 
 /// Production service URL, baked in at build time so end users never type it:
-///   RDESK_PROD_SIGNAL_URL=wss://tabdoor.example.com cargo build --release
-const PROD_SIGNAL_URL: Option<&str> = option_env!("RDESK_PROD_SIGNAL_URL");
+///   TABDOOR_PROD_SIGNAL_URL=wss://tabdoor.example.com cargo build --release
+const PROD_SIGNAL_URL: Option<&str> = option_env!("TABDOOR_PROD_SIGNAL_URL");
 
 fn default_signal_url(profile: &str) -> Result<String> {
     match profile {
         "dev" => Ok("ws://127.0.0.1:8080".into()),
         "prod" => PROD_SIGNAL_URL.map(str::to_string).context(
-            "this build has no production service URL; rebuild with RDESK_PROD_SIGNAL_URL=wss://… or pass --signal-url",
+            "this build has no production service URL; rebuild with TABDOOR_PROD_SIGNAL_URL=wss://… or pass --signal-url",
         ),
         other => anyhow::bail!("profile {other:?} has no default service; pass --signal-url"),
     }

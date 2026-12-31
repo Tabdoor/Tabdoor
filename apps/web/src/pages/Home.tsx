@@ -6,11 +6,11 @@ import { useSignedIn } from '@/lib/signed-in';
 import Dashboard from './Dashboard';
 
 // Only a hosted build has a landing page; the open-source build leaves it out of the bundle.
-export const Landing = __RDESK_HOSTED__ ? lazy(() => import('./Landing')) : null;
+export const Landing = __TABDOOR_HOSTED__ ? lazy(() => import('./Landing')) : null;
 
 // Whether this browser was signed in last time, so `/` doesn't show the
 // landing page on the way to the dashboard. prerender.ts reads it too.
-const SIGNED_IN = 'rdesk.signedin';
+const SIGNED_IN = 'tabdoor.signedin';
 const wasSignedIn = () => {
   try {
     return localStorage.getItem(SIGNED_IN) === '1';
@@ -33,7 +33,7 @@ let Opened: ComponentType | null = null;
 
 /** Before the first render: have the landing page ready if that's what this address already shows. */
 export async function prepareLanding() {
-  if (!__RDESK_HOSTED__ || wasSignedIn()) return;
+  if (!__TABDOOR_HOSTED__ || wasSignedIn()) return;
   if (location.pathname !== '/' && !pathLang(location.pathname)) return;
   Opened = (await import('./Landing')).default;
 }

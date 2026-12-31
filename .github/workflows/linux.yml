@@ -3,7 +3,7 @@
 # GStreamer. Built on Debian 12, so it needs glibc 2.36 or newer: Debian 12+,
 # Ubuntu 23.04+, Fedora 37+, RHEL/Alma/Rocky 10.
 # The production service URL comes from the repository variable
-# RDESK_PROD_SIGNAL_URL (Settings > Secrets and variables > Actions > Variables);
+# TABDOOR_PROD_SIGNAL_URL (Settings > Secrets and variables > Actions > Variables);
 # without it, installs pass --signal.
 # Updates: with the TABDOOR_UPDATE_KEY secret (a release signing key, see
 # agent/release-keys.txt), the build also gets a signed linux-x86_64.json
@@ -41,8 +41,8 @@ jobs:
       - name: Build number
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          echo "RDESK_BUILD=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
-          echo "RDESK_COMMIT=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+          echo "TABDOOR_BUILD=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          echo "TABDOOR_COMMIT=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -56,13 +56,13 @@ jobs:
 
       - name: Bundle
         env:
-          RDESK_PROD_SIGNAL_URL: ${{ vars.RDESK_PROD_SIGNAL_URL }}
+          TABDOOR_PROD_SIGNAL_URL: ${{ vars.TABDOOR_PROD_SIGNAL_URL }}
         run: packaging/linux/build-bundle.sh
 
       - name: Sign the update manifest
         env:
           # The second is the old name of the secret, for repositories that still use it.
-          TABDOOR_UPDATE_KEY: ${{ secrets.TABDOOR_UPDATE_KEY || secrets.RDESK_UPDATE_KEY }}
+          TABDOOR_UPDATE_KEY: ${{ secrets.TABDOOR_UPDATE_KEY }}
         run: |
           if [ -z "$TABDOOR_UPDATE_KEY" ]; then echo "No TABDOOR_UPDATE_KEY secret: no update manifest"; exit 0; fi
           dist/tabdoor-agent-linux-x86_64 release-manifest --platform linux-x86_64 --file dist/tabdoor-agent-linux-x86_64 --out-dir dist

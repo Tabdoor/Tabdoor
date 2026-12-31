@@ -1,6 +1,6 @@
 // Which workspace the dashboard shows, remembered per browser.
 
-const CURRENT_KEY = 'rdesk.workspace';
+const CURRENT_KEY = 'tabdoor.workspace';
 
 export function rememberWorkspace(id: string) {
   try {

@@ -61,7 +61,7 @@ export interface Config {
   caFile: string;
   caUrl: string;
   /**
-   * The service's public address (https://rdesk.example.com), for links in
+   * The service's public address (https://tabdoor.example.com), for links in
    * emails. Never taken from request headers. Default: http://127.0.0.1:<port>.
    */
   publicUrl: string;
@@ -71,7 +71,7 @@ export interface Config {
    * by email is off and unverified addresses aren't held back.
    */
   smtpUrl: string;
-  /** Sender, e.g. "Tabdoor <no-reply@rdesk.example.com>". */
+  /** Sender, e.g. "Tabdoor <no-reply@tabdoor.example.com>". */
   mailFrom: string;
 }
 
@@ -109,7 +109,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl: env.DATABASE_URL ?? '',
     signup: env.SIGNUP === 'closed' ? 'closed' : 'open',
     stateFile: env.STATE_FILE ?? '',
-    updatesDir: env.UPDATES_DIR ?? '/opt/rdesk/updates',
+    updatesDir: env.UPDATES_DIR ?? '/opt/tabdoor/updates',
     caFile: env.CA_FILE ?? '',
     caUrl: env.CA_URL ?? '',
     publicUrl: (env.PUBLIC_URL || `http://127.0.0.1:${env.PORT ?? 8080}`).replace(/\/+$/, ''),

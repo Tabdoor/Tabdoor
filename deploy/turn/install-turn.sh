@@ -7,7 +7,7 @@
 # packets, the automatic route switches to the relay (and back if that's not
 # better).
 #
-#   sudo TURN_SECRET=<the service's TURN_SECRET> deploy/turn/install-turn.sh [--domain turn-hk.rdesk.example.com] [--external-ip <public address>]
+#   sudo TURN_SECRET=<the service's TURN_SECRET> deploy/turn/install-turn.sh [--domain turn-hk.tabdoor.example.com] [--external-ip <public address>]
 #
 # Needs Debian 12+/Ubuntu 22.04+ and these ports open to the internet:
 # 3478 tcp+udp and 49152-65535/udp, plus 80 and 443 tcp with --domain.
@@ -53,35 +53,35 @@ apt-get install -y -qq coturn ${DOMAIN:+certbot} >/dev/null
 
 if [[ -n "$DOMAIN" ]]; then
   echo "==> Certificate for $DOMAIN"
-  install -d -m 0750 -o root -g turnserver /etc/rdesk-turn
+  install -d -m 0750 -o root -g turnserver /etc/tabdoor-turn
   mkdir -p /etc/letsencrypt/renewal-hooks/deploy
   # Copies the certificate where coturn reads it, and makes coturn reload it
   # (SIGUSR2: without dropping relays). certbot runs it after each renewal.
-  cat >/etc/letsencrypt/renewal-hooks/deploy/rdesk-turn <<EOF
+  cat >/etc/letsencrypt/renewal-hooks/deploy/tabdoor-turn <<EOF
 #!/bin/sh
 set -e
-install -m 0640 -o root -g turnserver /etc/letsencrypt/live/$DOMAIN/fullchain.pem /etc/rdesk-turn/fullchain.pem
-install -m 0640 -o root -g turnserver /etc/letsencrypt/live/$DOMAIN/privkey.pem /etc/rdesk-turn/privkey.pem
+install -m 0640 -o root -g turnserver /etc/letsencrypt/live/$DOMAIN/fullchain.pem /etc/tabdoor-turn/fullchain.pem
+install -m 0640 -o root -g turnserver /etc/letsencrypt/live/$DOMAIN/privkey.pem /etc/tabdoor-turn/privkey.pem
 systemctl kill -s SIGUSR2 coturn 2>/dev/null || true
 EOF
-  chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/rdesk-turn
+  chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/tabdoor-turn
   # Port 80 must be free for the moment it takes (coturn doesn't use it).
   certbot certonly --standalone --non-interactive --agree-tos --register-unsafely-without-email \
     --keep-until-expiring -d "$DOMAIN" >/dev/null
-  RENEWED_LINEAGE="/etc/letsencrypt/live/$DOMAIN" /etc/letsencrypt/renewal-hooks/deploy/rdesk-turn
+  RENEWED_LINEAGE="/etc/letsencrypt/live/$DOMAIN" /etc/letsencrypt/renewal-hooks/deploy/tabdoor-turn
 fi
 
 echo "==> TURN relay (coturn)"
 TLS="no-tls"
 [[ -z "$DOMAIN" ]] || TLS="tls-listening-port=443
-cert=/etc/rdesk-turn/fullchain.pem
-pkey=/etc/rdesk-turn/privkey.pem
+cert=/etc/tabdoor-turn/fullchain.pem
+pkey=/etc/tabdoor-turn/privkey.pem
 no-tlsv1
 no-tlsv1_1"
 NAT=""
 [[ -z "$EXTERNAL_IP" ]] || NAT="external-ip=$EXTERNAL_IP/$LOCAL_IP"
 cat >/etc/turnserver.conf <<EOF
-# rdesk TURN relay (deploy/turn/install-turn.sh). Credentials are minted per
+# tabdoor TURN relay (deploy/turn/install-turn.sh). Credentials are minted per
 # session by the service from the shared secret.
 listening-port=3478
 $TLS
@@ -91,7 +91,7 @@ max-port=65535
 fingerprint
 use-auth-secret
 static-auth-secret=$TURN_SECRET
-realm=rdesk
+realm=tabdoor
 total-quota=300
 stale-nonce=600
 no-multicast-peers
@@ -113,7 +113,7 @@ chmod 0640 /etc/turnserver.conf
 chgrp turnserver /etc/turnserver.conf 2>/dev/null || true
 # Port 443 is below 1024.
 mkdir -p /etc/systemd/system/coturn.service.d
-printf '[Service]\nAmbientCapabilities=CAP_NET_BIND_SERVICE\n' >/etc/systemd/system/coturn.service.d/rdesk.conf
+printf '[Service]\nAmbientCapabilities=CAP_NET_BIND_SERVICE\n' >/etc/systemd/system/coturn.service.d/tabdoor.conf
 sed -i 's/^#\?TURNSERVER_ENABLED=.*/TURNSERVER_ENABLED=1/' /etc/default/coturn 2>/dev/null || true
 systemctl daemon-reload
 systemctl enable coturn >/dev/null

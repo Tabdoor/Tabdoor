@@ -6,7 +6,7 @@ folder, in PowerShell as Administrator (or run `tabdoor-agent.exe install`):
   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall          # keeps the device id and key
   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall -Purge   # deletes them too
   # a service on a private network with its own CA (install-server.sh --lan):
-  powershell -ExecutionPolicy Bypass -File .\install.ps1 -CaFile .\rdesk-ca.crt
+  powershell -ExecutionPolicy Bypass -File .\install.ps1 -CaFile .\tabdoor-ca.crt
 
 What it does:
   - copies the agent to %ProgramFiles%\tabdoor

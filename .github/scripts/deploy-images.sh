@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Point rdesk's Deployments at the images of one build and wait for them.
+# Point Tabdoor's Deployments at the images of one build and wait for them.
 #
-#   IMAGE=ghcr.io/<owner>/rdesk TAG=<commit> [WEB_TAG=<commit>-<fingerprint>] deploy-images.sh
+#   IMAGE=ghcr.io/<owner>/tabdoor TAG=<commit> [WEB_TAG=<commit>-<fingerprint>] deploy-images.sh
 #
 # Uses $IMAGE-api:$TAG and $IMAGE-web:$WEB_TAG (default $TAG), with KUBECONFIG
 # pointing at the cluster (deploy/k8s/deploy-access.sh). A part whose sources
@@ -26,7 +26,7 @@ set -euo pipefail
 
 : "${IMAGE:?}" "${TAG:?}"
 WEB_TAG="${WEB_TAG:-$TAG}"
-NS="${NS:-rdesk}"
+NS="${NS:-tabdoor}"
 PULL_TIMEOUT="${PULL_TIMEOUT:-2700}" # seconds
 COMMON=(packages package.json pnpm-lock.yaml pnpm-workspace.yaml)
 

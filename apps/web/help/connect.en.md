@@ -1,5 +1,6 @@
 ---
 title: Connecting
+seo: Connect to a remote desktop from a browser · Tabdoor
 description: From the dashboard, with a link, or together with other people, and how the connection finds its way.
 ---
 

@@ -17,7 +17,7 @@ export const LANG_TAG: Record<Lang, string> = { en: 'en', zh: 'zh-CN', ru: 'ru' 
 /** Full names for menus, each in its own language. */
 export const LANG_NAME: Record<Lang, string> = { en: 'English', zh: '简体中文', ru: 'Русский' };
 
-const KEY = 'rdesk.lang';
+const KEY = 'tabdoor.lang';
 const isLang = (v: unknown): v is Lang => typeof v === 'string' && (LANGS as readonly string[]).includes(v);
 
 /** The landing page's language when its address has one: /zh/ and /ru/ (English is at /). */

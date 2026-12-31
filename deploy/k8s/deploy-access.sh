@@ -4,15 +4,15 @@
 # your cluster (as an admin), after the first `kubectl apply -k`.
 #
 #   deploy/k8s/deploy-access.sh
-#   gh secret set KUBE_CONFIG < rdesk-deploy.kubeconfig && rm rdesk-deploy.kubeconfig
+#   gh secret set KUBE_CONFIG < tabdoor-deploy.kubeconfig && rm tabdoor-deploy.kubeconfig
 #
 # SERVER=https://<address>:6443 overrides the API address, if yours is one
 # GitHub's runners can't reach (k3s writes 127.0.0.1).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-OUT="${OUT:-rdesk-deploy.kubeconfig}"
-NS=rdesk
+OUT="${OUT:-tabdoor-deploy.kubeconfig}"
+NS=tabdoor
 
 if ! kubectl config current-context >/dev/null 2>&1; then
   echo "kubectl isn't connected to a cluster here. Use your cluster's kubeconfig:" >&2
@@ -45,18 +45,18 @@ cat >"$OUT" <<EOF
 apiVersion: v1
 kind: Config
 clusters:
-  - name: rdesk
+  - name: tabdoor
     cluster: { server: "$SERVER", certificate-authority-data: "$ca" }
 users:
   - name: deployer
     user: { token: "$(printf %s "$token" | base64 -d)" }
 contexts:
-  - name: rdesk
-    context: { cluster: rdesk, user: deployer, namespace: $NS }
-current-context: rdesk
+  - name: tabdoor
+    context: { cluster: tabdoor, user: deployer, namespace: $NS }
+current-context: tabdoor
 EOF
 
 echo
-echo "Wrote $OUT (it can change rdesk's images: keep it secret)."
+echo "Wrote $OUT (it can change Tabdoor's images: keep it secret)."
 echo "Give it to CI, then delete the file:"
 echo "  gh secret set KUBE_CONFIG < $OUT && rm $OUT"

@@ -6,7 +6,7 @@ import { art, TINT, type Scene } from './art.ts';
 export type Lang = 'en' | 'zh' | 'ru';
 export const LANGS: Lang[] = ['en', 'zh', 'ru'];
 
-export const REPO = 'https://github.com/Nearpane/nearpane';
+export const REPO = 'https://github.com/Tabdoor/Tabdoor';
 
 /** A page's address in a language: /help/, /zh/help/, /ru/help/. */
 export const localPath = (lang: Lang, path: string) => (lang === 'en' ? path : `/${lang}${path}`);

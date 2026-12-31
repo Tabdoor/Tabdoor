@@ -1,5 +1,6 @@
 ---
 title: Installing the agent
+seo: Install Tabdoor on Linux or Windows
 description: Linux, Windows and private networks, plus updating, checking and removing the agent.
 ---
 

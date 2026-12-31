@@ -123,8 +123,8 @@ impl Desktop for X11Desktop {
     }
 
     fn restamp_capture(&self) -> bool {
-        // ximagesrc dates frames by slot. RDESK_X11_RESTAMP=0 keeps its stamps.
-        std::env::var("RDESK_X11_RESTAMP").map_or(true, |v| v != "0")
+        // ximagesrc dates frames by slot. TABDOOR_X11_RESTAMP=0 keeps its stamps.
+        std::env::var("TABDOOR_X11_RESTAMP").map_or(true, |v| v != "0")
     }
 
     fn audio_source(&self) -> Option<String> {

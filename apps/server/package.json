@@ -1,10 +1,10 @@
 {
-  "name": "@rdesk/server",
+  "name": "@tabdoor/server",
   "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
-  "description": "rdesk service: signaling, accounts and dashboard API (NestJS), and the web app.",
+  "description": "tabdoor service: signaling, accounts and dashboard API (NestJS), and the web app.",
   "scripts": {
     "build": "prisma generate && tsc -p tsconfig.build.json",
     "start": "node --enable-source-maps dist/main.js",
@@ -26,7 +26,7 @@
     "ws": "^8.23.0"
   },
   "devDependencies": {
-    "@rdesk/protocol": "workspace:*",
+    "@tabdoor/protocol": "workspace:*",
     "@swc/core": "^1.16.22",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",

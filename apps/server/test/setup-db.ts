@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import pg from 'pg';
 
-export const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://rdesk@127.0.0.1:55432/rdesk_test';
+export const TEST_DB = process.env.TEST_DATABASE_URL ?? 'postgres://tabdoor@127.0.0.1:55432/tabdoor_test';
 
 export default async function setup() {
   const c = new pg.Client({ connectionString: TEST_DB });
