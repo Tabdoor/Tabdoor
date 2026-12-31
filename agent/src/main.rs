@@ -1234,6 +1234,10 @@ impl Agent<'_> {
                 tracing::info!("[{sid}] webrtcbin instead of str0m, which failed for {} before ({why})", self.sessions[sid].who);
                 return Transport::Webrtcbin;
             }
+            if self.fallback.once(&self.fallback_id(&self.sessions[sid].who), unix_now()) {
+                tracing::info!("[{sid}] webrtcbin for this session: str0m worked for {} until a moment ago, and now doesn't get through", self.sessions[sid].who);
+                return Transport::Webrtcbin;
+            }
         }
         self.opts.transport
     }
@@ -1247,19 +1251,26 @@ impl Agent<'_> {
     fn judge_transport(&mut self, sid: &str, reason: &str) {
         let Some(Session { state: State::Active(peer), over: Some((transport, since)), who, .. }) = self.sessions.get(sid) else { return };
         let outcome = fallback::outcome(peer.reached(), since.elapsed(), reason);
-        let who = who.clone();
+        let (who, now) = (who.clone(), unix_now());
+        let began = now.saturating_sub(since.elapsed().as_secs());
+        let id = self.fallback_id(&who);
         if *transport != Transport::Str0m {
-            if outcome == fallback::Outcome::Unreached && self.opts.transport == Transport::Str0m {
-                tracing::warn!("[{sid}] webrtcbin didn't reach {who} either ({reason}): the network is in the way, or no relay works");
+            if self.opts.transport == Transport::Str0m {
+                let cleared = self.fallback.webrtcbin_ended(&id, began, outcome, now);
+                if outcome == fallback::Outcome::Unreached {
+                    let next = if cleared { "; not str0m's failure then, which gets another try" } else { "" };
+                    tracing::warn!("[{sid}] webrtcbin didn't reach {who} either ({reason}): the network is in the way, or no relay works{next}");
+                }
             }
             return;
         }
-        match self.fallback.ended(&self.fallback_id(&who), outcome, reason, unix_now()) {
+        match self.fallback.ended(&id, began, outcome, reason, now) {
             Some(time) => tracing::warn!(
                 "[{sid}] str0m failed for {who} ({outcome:?}: {reason}): new sessions get webrtcbin for the next {} h",
                 time.as_secs() / 3600
             ),
             None if outcome == fallback::Outcome::Dropped => tracing::info!("[{sid}] str0m lost its connection ({reason}); once more soon, and {who} gets webrtcbin"),
+            None if outcome == fallback::Outcome::Unreached => tracing::info!("[{sid}] str0m didn't reach {who} ({reason})"),
             None => {}
         }
     }
