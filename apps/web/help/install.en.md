@@ -52,7 +52,6 @@ On Windows, in PowerShell:
 - On Linux, run it as the user the agent was installed for, or with `sudo`.
 - If the agent isn't running, look at the logs it names, then run `tabdoor-agent check`. That loads every video component and names anything missing.
 - If the command is unknown, the agent is an older one. Run the install command again; the desktop stays the same.
-- Is the command there called `rdesk-agent`? That is its name from before the service became Tabdoor. It works the same, and keeps updating. To switch to the new names, run the install command again; the desktop, its links and its settings stay.
 
 ## Restart the agent {#restart}
 

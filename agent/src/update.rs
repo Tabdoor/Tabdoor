@@ -65,9 +65,7 @@ pub fn commit() -> &'static str {
 }
 
 /// Domain separation: these signatures mean nothing anywhere else.
-/// Agents take either; `sign` uses the old one until every agent does.
 const SIG_CONTEXT: &[u8] = b"tabdoor-update-v1.";
-const OLD_SIG_CONTEXT: &[u8] = b"rdesk-update-v1.";
 const MAX_MANIFEST: u64 = 16 * 1024;
 const MAX_FILE: u64 = 1 << 30;
 /// Starts without becoming `.good` before a staged build is set aside.
@@ -110,8 +108,8 @@ fn safe_name(s: &str) -> bool {
 /// Check a manifest's signature against `keys`, then its contents.
 pub fn verify_manifest(body: &[u8], sig: &str, keys: &[Vec<u8>]) -> Result<Manifest> {
     let sig = auth::unb64(sig.trim()).context("the signature isn't base64url")?;
-    let msgs = [SIG_CONTEXT, OLD_SIG_CONTEXT].map(|c| [c, body].concat());
-    if !keys.iter().any(|k| msgs.iter().any(|m| UnparsedPublicKey::new(&ED25519, k).verify(m, &sig).is_ok())) {
+    let msg = [SIG_CONTEXT, body].concat();
+    if !keys.iter().any(|k| UnparsedPublicKey::new(&ED25519, k).verify(&msg, &sig).is_ok()) {
         bail!("the manifest isn't signed by a release key");
     }
     let m: Manifest = serde_json::from_slice(body).context("read the manifest")?;
@@ -130,7 +128,7 @@ pub fn verify_manifest(body: &[u8], sig: &str, keys: &[Vec<u8>]) -> Result<Manif
 /// Sign a manifest (for `release-manifest` in CI): the signature, base64url.
 pub fn sign(body: &[u8], pkcs8: &[u8]) -> Result<String> {
     let key = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|e| anyhow::anyhow!("not an Ed25519 PKCS#8 key: {e}"))?;
-    Ok(auth::b64(key.sign(&[OLD_SIG_CONTEXT, body].concat()).as_ref()))
+    Ok(auth::b64(key.sign(&[SIG_CONTEXT, body].concat()).as_ref()))
 }
 
 /// A new release key: (PKCS#8 private key, raw public key), both base64url.
@@ -178,11 +176,7 @@ pub fn updates_dir() -> Result<PathBuf> {
 }
 
 const EXE: &str = if cfg!(windows) { "tabdoor-agent.exe" } else { "tabdoor-agent" };
-/// Its name before the rename to Tabdoor. On machines installed then, an old
-/// agent (/usr/local/bin/rdesk-agent, or the Windows service until it
-/// restarts) picks the staged build and knows only this name, so staged
-/// builds carry both.
-const OLD_EXE: &str = if cfg!(windows) { "rdesk-agent.exe" } else { "rdesk-agent" };
+
 
 /// Staged builds in `dir`, newest first: (build, its agent executable).
 fn staged(dir: &Path) -> Vec<(u64, PathBuf)> {
@@ -192,8 +186,7 @@ fn staged(dir: &Path) -> Vec<(u64, PathBuf)> {
         .flatten()
         .filter_map(|e| {
             let b: u64 = e.file_name().to_str()?.parse().ok()?;
-            let exe = [EXE, OLD_EXE].map(|n| e.path().join(n)).into_iter().find(|p| p.is_file())?;
-            Some((b, exe))
+            Some((b, e.path().join(EXE))).filter(|(_, exe)| exe.is_file())
         })
         .collect();
     out.sort_by_key(|s| std::cmp::Reverse(s.0));
@@ -274,7 +267,7 @@ pub fn supervised() -> bool {
     #[cfg(target_os = "macos")]
     {
         // launchd names the job it started (install.rs: KeepAlive restarts it).
-        std::env::var("XPC_SERVICE_NAME").is_ok_and(|label| label == crate::install::LABEL || label == crate::install::OLD_LABEL)
+        std::env::var("XPC_SERVICE_NAME").is_ok_and(|label| label == crate::install::LABEL)
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
@@ -398,10 +391,6 @@ fn stage(dir: &Path, file: &Path, m: &Manifest) -> Result<()> {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&exe, fs::Permissions::from_mode(0o755))?;
         }
-        let old = tmp.join(OLD_EXE);
-        if !old.exists() && fs::hard_link(&exe, &old).is_err() {
-            fs::copy(&exe, &old)?;
-        }
         Ok(())
     })();
     let home = dir.join(m.build.to_string());
@@ -492,9 +481,6 @@ mod tests {
         // A signature over the bare body (no context) is not accepted.
         let key = Ed25519KeyPair::from_pkcs8(&auth::unb64(&private).unwrap()).unwrap();
         assert!(verify_manifest(&body, &auth::b64(key.sign(&body).as_ref()), &keys).is_err());
-        // One under the new name is.
-        let new = key.sign(&[SIG_CONTEXT, &body].concat());
-        assert_eq!(verify_manifest(&body, &auth::b64(new.as_ref()), &keys).unwrap(), manifest());
     }
 
     #[test]
@@ -520,10 +506,6 @@ mod tests {
         stage(&dir, &file, &Manifest { build: 1_700_000_000, ..manifest() }).unwrap();
         assert_eq!(staged(&dir).iter().map(|s| s.0).collect::<Vec<_>>(), [1_800_000_000, 1_700_000_000]);
         assert_eq!(fs::read(dir.join("1800000000").join(EXE)).unwrap(), b"new");
-        // An agent from before the rename finds it too, and one it staged is found.
-        assert_eq!(fs::read(dir.join("1800000000").join(OLD_EXE)).unwrap(), b"new");
-        fs::remove_file(dir.join("1700000000").join(EXE)).unwrap();
-        assert_eq!(staged(&dir)[1].1, dir.join("1700000000").join(OLD_EXE));
 
         // As build 1 (CI test builds carry a real build number, so not build()).
         assert!(choose_staged_over(&dir, 1_800_000_000).is_none(), "nothing newer than itself");

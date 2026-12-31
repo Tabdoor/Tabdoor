@@ -405,7 +405,7 @@ test('members get a signed pass for desktops that accept them; others and link-o
   assert.equal(p.u, 'passes@example.com');
   assert.ok(p.e > Date.now() / 1000);
   const pub = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: serverKey }, format: 'jwk' });
-  assert.ok(verify(null, Buffer.from(`rdesk-pass-v1.${body}`), pub, Buffer.from(sig, 'base64url')), 'signature checks out with the pinned key');
+  assert.ok(verify(null, Buffer.from(`tabdoor-pass-v1.${body}`), pub, Buffer.from(sig, 'base64url')), 'signature checks out with the pinned key');
   client.ws.close();
 
   const anon = connect('/ws/client?id=passdevice001');

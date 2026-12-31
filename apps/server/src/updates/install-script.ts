@@ -29,8 +29,7 @@ fail() { echo "tabdoor: $*" >&2; exit 1; }
 # No X server and no login screen: nothing to share, so it needs a desktop.
 # One we installed before counts as ours, not as a screen.
 needs_desktop() {
-  # (rdesk: its name before the rename to Tabdoor.)
-  [[ ! -e /etc/systemd/system/tabdoor-xorg.service && ! -e /etc/systemd/system/rdesk-xorg.service ]] || return 0
+  [[ ! -e /etc/systemd/system/tabdoor-xorg.service ]] || return 0
   ! compgen -G '/tmp/.X11-unix/X*' >/dev/null || return 1
   ! systemctl is-active --quiet display-manager.service 2>/dev/null
 }

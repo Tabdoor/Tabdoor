@@ -48,55 +48,30 @@ $Data = Join-Path $env:ProgramData 'tabdoor'
 $Config = Join-Path $Data 'prod.json'
 $RunKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
 $TrayValue = 'tabdoor-tray'
-# The names from before the rename to Tabdoor. Installing moves such an
-# install over, keeping its device id and key; uninstalling removes either.
-$OldService = 'rdesk-agent'
-$OldDest = Join-Path $env:ProgramFiles 'rdesk'
-$OldData = Join-Path $env:ProgramData 'rdesk'
-$OldTrayValue = 'rdesk-tray'
 
 function Stop-Agent {
-    foreach ($s in $Service, $OldService) {
-        if (Get-Service $s -ErrorAction SilentlyContinue) {
-            Stop-Service $s -Force -ErrorAction SilentlyContinue
-        }
-    }
-    # The per-user logon task of earlier versions.
-    if (Get-ScheduledTask -TaskName $OldService -ErrorAction SilentlyContinue) {
-        Stop-ScheduledTask -TaskName $OldService -ErrorAction SilentlyContinue
-        Unregister-ScheduledTask -TaskName $OldService -Confirm:$false
+    if (Get-Service $Service -ErrorAction SilentlyContinue) {
+        Stop-Service $Service -Force -ErrorAction SilentlyContinue
     }
     # Tray icons too (they use the files being replaced).
-    Get-Process tabdoor-agent, rdesk-agent -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process tabdoor-agent -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 800
-}
-
-# Remove what an install under the old names left, except its settings folder.
-function Remove-OldInstall {
-    if (Get-Service $OldService -ErrorAction SilentlyContinue) { sc.exe delete $OldService | Out-Null }
-    Remove-ItemProperty -Path $RunKey -Name $OldTrayValue -ErrorAction SilentlyContinue
-    Remove-NetFirewallRule -DisplayName 'rdesk-agent' -ErrorAction SilentlyContinue
-    Remove-Item -Recurse -Force $OldDest -ErrorAction SilentlyContinue
-    Remove-Item -Recurse -Force (Join-Path $OldData 'updates') -ErrorAction SilentlyContinue
 }
 
 if ($Uninstall) {
     Stop-Agent
     # The Virtual Display Driver, if the agent installed it ("virtual display" setting).
-    $any = @($Exe, (Join-Path $OldDest 'rdesk-agent.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
-    if ($any) { & $any virtual-display remove }
+    if (Test-Path $Exe) { & $Exe virtual-display remove }
     if (Get-Service $Service -ErrorAction SilentlyContinue) { sc.exe delete $Service | Out-Null }
     Remove-ItemProperty -Path $RunKey -Name $TrayValue -ErrorAction SilentlyContinue
     Remove-NetFirewallRule -DisplayName 'tabdoor-agent' -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force $Dest -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force (Join-Path $Data 'updates') -ErrorAction SilentlyContinue
-    Remove-OldInstall
     if ($Purge) {
-        Remove-Item -Recurse -Force $Data, $OldData -ErrorAction SilentlyContinue
+        Remove-Item -Recurse -Force $Data -ErrorAction SilentlyContinue
         Write-Host 'Removed, with the device id and key.'
     } else {
-        $kept = @($Data, $OldData) | Where-Object { Test-Path (Join-Path $_ 'prod.json') }
-        Write-Host "Removed. The device id and key are kept in $($kept -join ', '), for installing again (-Purge deletes them)."
+        Write-Host "Removed. The device id and key are kept in $Data, for installing again (-Purge deletes them)."
     }
     Write-Host 'The desktop stays in your dashboard, offline, until you remove it there.'
     return
@@ -117,41 +92,6 @@ if ((Resolve-Path $PSScriptRoot).Path -ne (Resolve-Path $Dest).Path) {
 # Settings: only SYSTEM and Administrators may read them (they hold the key).
 New-Item -ItemType Directory -Force $Data | Out-Null
 icacls $Data /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
-# Any user can create folders in ProgramData, and whoever wrote the settings
-# knows the key: only take over what an administrator or SYSTEM put there.
-function Test-OldSettings {
-    $file = Join-Path $OldData 'prod.json'
-    if (-not (Test-Path $file)) { return $false }
-    foreach ($p in $OldData, $file) {
-        $owner = (Get-Acl $p).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-        if ($owner -notin 'S-1-5-18', 'S-1-5-32-544' -and -not (Test-Path (Join-Path $OldDest 'rdesk-agent.exe'))) {
-            Write-Warning "Not using $file`: it wasn't written by an administrator. This computer gets a new device id."
-            return $false
-        }
-    }
-    return $true
-}
-if (-not (Test-Path $Config) -and (Test-OldSettings)) {
-    # An install from before the rename: its settings and logs. Errors stop the
-    # script here, before anything old is deleted.
-    foreach ($f in 'prod.json', 'agent.log', 'service.log') {
-        $from = Join-Path $OldData $f
-        if (Test-Path $from) { Copy-Item $from (Join-Path $Data $f) }
-    }
-    Remove-Item -Recurse -Force $OldData -ErrorAction SilentlyContinue
-    Write-Host "Took over the device id and key from $OldData"
-}
-Remove-OldInstall
-if (-not (Test-Path $Config)) {
-    # Keep the device, key and account of an earlier per-user install.
-    $old = Get-ChildItem -Path 'C:\Users\*\AppData\Roaming\rdesk\prod.json' -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if ($old) {
-        Copy-Item $old.FullName $Config
-        Write-Host "Took over the device id and key from $($old.FullName)"
-    }
-}
-
 if ($CaFile) { $CaFile = (Resolve-Path $CaFile).Path }
 if (-not (Test-Path $Config)) {
     $initArgs = @('--config', $Config, 'init')

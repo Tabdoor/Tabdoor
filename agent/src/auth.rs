@@ -57,9 +57,8 @@ pub struct Pass {
 /// How long past its expiry a pass is still taken (clock differences).
 const PASS_SKEW_S: u64 = 60;
 
-/// What a pass's signature starts with; the second until every server signs
-/// with the first.
-const PASS_CONTEXTS: [&str; 2] = ["tabdoor-pass-v1.", "rdesk-pass-v1."];
+/// What a pass's signature covers before its body: it means nothing anywhere else.
+const PASS_CONTEXT: &str = "tabdoor-pass-v1.";
 
 /// Check a pass: signed by `server_key` (raw Ed25519, base64url), for this
 /// device and session, and not expired.
@@ -77,10 +76,9 @@ pub fn verify_pass(server_key: &str, pass: &str, device_id: &str, sid: &str, now
     let (body_b64, sig_b64) = pass.split_once('.').ok_or("malformed pass")?;
     let key = unb64(server_key).ok_or("bad server key")?;
     let sig = unb64(sig_b64).ok_or("malformed pass")?;
-    let key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &key);
-    if !PASS_CONTEXTS.iter().any(|c| key.verify(format!("{c}{body_b64}").as_bytes(), &sig).is_ok()) {
-        return Err("bad signature");
-    }
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &key)
+        .verify(format!("{PASS_CONTEXT}{body_b64}").as_bytes(), &sig)
+        .map_err(|_| "bad signature")?;
     let body: Body = serde_json::from_slice(&unb64(body_b64).ok_or("malformed pass")?).map_err(|_| "malformed pass")?;
     if body.v != 1 {
         return Err("unknown pass version");
@@ -109,9 +107,8 @@ mod tests {
             let body = b64(serde_json::json!({ "v": 1, "d": d, "s": s, "k": b64(&[9u8; 32]), "e": e, "u": "a@b.c" }).to_string().as_bytes());
             format!("{body}.{}", b64(kp.sign(format!("{context}{body}").as_bytes()).as_ref()))
         };
-        let make = |kp: &Ed25519KeyPair, d: &str, s: &str, e: u64| make_as(PASS_CONTEXTS[0], kp, d, s, e);
+        let make = |kp: &Ed25519KeyPair, d: &str, s: &str, e: u64| make_as(PASS_CONTEXT, kp, d, s, e);
         let now = 1_000_000;
-        assert!(verify_pass(&server_key, &make_as(PASS_CONTEXTS[1], &kp, "dev", "sid", now + 60), "dev", "sid", now).is_ok());
         assert_eq!(verify_pass(&server_key, &make_as("", &kp, "dev", "sid", now + 60), "dev", "sid", now).err(), Some("bad signature"));
         let ok = verify_pass(&server_key, &make(&kp, "dev", "sid", now + 60), "dev", "sid", now).unwrap();
         assert_eq!((ok.session_key, ok.user.as_str()), (vec![9u8; 32], "a@b.c"));

@@ -14,7 +14,7 @@
 // device key from the link works, and the server can't get in.
 //
 //   pass = base64url(JSON {v:1, d: deviceId, s: sid, k: sessionKey, e: expiry (unix s), u: email})
-//          + "." + base64url(Ed25519 signature over "rdesk-pass-v1." + first part)
+//          + "." + base64url(Ed25519 signature over "tabdoor-pass-v1." + first part)
 
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject, randomBytes, sign } from 'node:crypto';
@@ -49,7 +49,7 @@ export class PassService implements OnModuleInit {
     const body = Buffer.from(
       JSON.stringify({ v: 1, d: deviceId, s: sid, k: sessionKey, e: Math.floor(now / 1000) + PASS_TTL_S, u: email }),
     ).toString('base64url');
-    const sig = sign(null, Buffer.from(`rdesk-pass-v1.${body}`), this.privateKey).toString('base64url');
+    const sig = sign(null, Buffer.from(`tabdoor-pass-v1.${body}`), this.privateKey).toString('base64url');
     return { pass: `${body}.${sig}`, sessionKey };
   }
 }

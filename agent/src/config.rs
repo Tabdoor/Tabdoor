@@ -113,7 +113,7 @@ impl Config {
             }
         }
         let base = crate::platform::dirs::config()?;
-        Ok(in_base(&base, &format!("{profile}.json")))
+        Ok(crate::platform::dirs::app(&base).join(format!("{profile}.json")))
     }
 
     pub fn load(path: &Path) -> Result<Self> {
@@ -152,35 +152,5 @@ impl Config {
         f.sync_all()?;
         fs::rename(&tmp, path)?;
         Ok(())
-    }
-}
-
-/// `name` in the agent's settings folder; a file from before the rename to
-/// Tabdoor stays in use where it is.
-fn in_base(base: &Path, name: &str) -> PathBuf {
-    use crate::platform::dirs::{APP, OLD_APP};
-    let (new, old) = (base.join(APP).join(name), base.join(OLD_APP).join(name));
-    if !new.exists() && old.exists() {
-        return old;
-    }
-    new
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn settings_from_before_the_rename() {
-        let base = std::env::temp_dir().join(format!("tabdoor-config-test-{}", std::process::id()));
-        for app in ["tabdoor", "rdesk"] {
-            fs::create_dir_all(base.join(app)).unwrap();
-        }
-        assert_eq!(in_base(&base, "prod.json"), base.join("tabdoor/prod.json"));
-        fs::write(base.join("rdesk/prod.json"), "").unwrap();
-        assert_eq!(in_base(&base, "prod.json"), base.join("rdesk/prod.json"));
-        fs::write(base.join("tabdoor/prod.json"), "").unwrap();
-        assert_eq!(in_base(&base, "prod.json"), base.join("tabdoor/prod.json"));
-        fs::remove_dir_all(&base).unwrap();
     }
 }
