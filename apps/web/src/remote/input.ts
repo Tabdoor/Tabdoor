@@ -145,10 +145,10 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
   //
   // Mac keyboards: Command does on the remote what Ctrl does there, so
   // Cmd+C / V / X / Z / A work the way a Mac user expects. Detected from the
-  // platform; force with localStorage `rdesk.macKeys` = '1' or '0'.
+  // platform; force with localStorage `tabdoor.macKeys` = '1' or '0'.
   const macKeys = (() => {
     try {
-      const forced = localStorage.getItem('rdesk.macKeys');
+      const forced = localStorage.getItem('tabdoor.macKeys');
       if (forced === '1' || forced === '0') return forced === '1';
     } catch {
       // storage blocked: detect

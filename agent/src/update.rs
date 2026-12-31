@@ -57,15 +57,17 @@ pub const EXIT_RESTART: i32 = 15;
 /// Build number: the commit time (Unix seconds) CI built from, so later
 /// builds have larger numbers. 0 for local builds, which never update.
 pub fn build() -> u64 {
-    option_env!("RDESK_BUILD").and_then(|b| b.trim().parse().ok()).unwrap_or(0)
+    option_env!("TABDOOR_BUILD").and_then(|b| b.trim().parse().ok()).unwrap_or(0)
 }
 
 pub fn commit() -> &'static str {
-    option_env!("RDESK_COMMIT").unwrap_or("local")
+    option_env!("TABDOOR_COMMIT").unwrap_or("local")
 }
 
 /// Domain separation: these signatures mean nothing anywhere else.
-const SIG_CONTEXT: &[u8] = b"rdesk-update-v1.";
+/// Agents take either; `sign` uses the old one until every agent does.
+const SIG_CONTEXT: &[u8] = b"tabdoor-update-v1.";
+const OLD_SIG_CONTEXT: &[u8] = b"rdesk-update-v1.";
 const MAX_MANIFEST: u64 = 16 * 1024;
 const MAX_FILE: u64 = 1 << 30;
 /// Starts without becoming `.good` before a staged build is set aside.
@@ -108,8 +110,8 @@ fn safe_name(s: &str) -> bool {
 /// Check a manifest's signature against `keys`, then its contents.
 pub fn verify_manifest(body: &[u8], sig: &str, keys: &[Vec<u8>]) -> Result<Manifest> {
     let sig = auth::unb64(sig.trim()).context("the signature isn't base64url")?;
-    let msg = [SIG_CONTEXT, body].concat();
-    if !keys.iter().any(|k| UnparsedPublicKey::new(&ED25519, k).verify(&msg, &sig).is_ok()) {
+    let msgs = [SIG_CONTEXT, OLD_SIG_CONTEXT].map(|c| [c, body].concat());
+    if !keys.iter().any(|k| msgs.iter().any(|m| UnparsedPublicKey::new(&ED25519, k).verify(m, &sig).is_ok())) {
         bail!("the manifest isn't signed by a release key");
     }
     let m: Manifest = serde_json::from_slice(body).context("read the manifest")?;
@@ -128,7 +130,7 @@ pub fn verify_manifest(body: &[u8], sig: &str, keys: &[Vec<u8>]) -> Result<Manif
 /// Sign a manifest (for `release-manifest` in CI): the signature, base64url.
 pub fn sign(body: &[u8], pkcs8: &[u8]) -> Result<String> {
     let key = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|e| anyhow::anyhow!("not an Ed25519 PKCS#8 key: {e}"))?;
-    Ok(auth::b64(key.sign(&[SIG_CONTEXT, body].concat()).as_ref()))
+    Ok(auth::b64(key.sign(&[OLD_SIG_CONTEXT, body].concat()).as_ref()))
 }
 
 /// A new release key: (PKCS#8 private key, raw public key), both base64url.
@@ -142,7 +144,7 @@ pub fn keygen() -> Result<(String, String)> {
 /// The manifest for `file`, as built by this binary.
 pub fn manifest_for(file: &Path, platform: &str) -> Result<Manifest> {
     if build() == 0 {
-        bail!("this binary has no build number (build it with RDESK_BUILD set)");
+        bail!("this binary has no build number (build it with TABDOOR_BUILD set)");
     }
     let name = file.file_name().and_then(|n| n.to_str()).filter(|n| safe_name(n)).context("odd file name")?.to_string();
     let mut f = fs::File::open(file).with_context(|| format!("open {}", file.display()))?;
@@ -253,7 +255,7 @@ pub fn forward_to_staged() {
     let mut cmd = std::process::Command::new(&exe);
     cmd.args(std::env::args_os().skip(1));
     // Leave library paths to the new build's own launcher.
-    match std::env::var_os("RDESK_SYSTEM_LD_LIBRARY_PATH") {
+    match std::env::var_os("TABDOOR_SYSTEM_LD_LIBRARY_PATH") {
         Some(p) if !p.is_empty() => cmd.env("LD_LIBRARY_PATH", p),
         Some(_) => cmd.env_remove("LD_LIBRARY_PATH"),
         None => &mut cmd,
@@ -490,6 +492,9 @@ mod tests {
         // A signature over the bare body (no context) is not accepted.
         let key = Ed25519KeyPair::from_pkcs8(&auth::unb64(&private).unwrap()).unwrap();
         assert!(verify_manifest(&body, &auth::b64(key.sign(&body).as_ref()), &keys).is_err());
+        // One under the new name is.
+        let new = key.sign(&[SIG_CONTEXT, &body].concat());
+        assert_eq!(verify_manifest(&body, &auth::b64(new.as_ref()), &keys).unwrap(), manifest());
     }
 
     #[test]

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, test } from 'vitest';
 import { WebSocket } from 'ws';
-import { b64urlEncode, importDeviceKey, mac, parseConnectLocation, randomNonce, verifyMac } from '@rdesk/protocol';
+import { b64urlEncode, importDeviceKey, mac, parseConnectLocation, randomNonce, verifyMac } from '@tabdoor/protocol';
 import { createApp } from '../src/app.js';
 import { type Config, loadConfig } from '../src/config.js';
 import { MailService } from '../src/mail/mail.service.js';
@@ -31,7 +31,7 @@ const KEY = b64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
 const SECRET = b64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
 
 // Release files as CI publishes them (updates/updates.service.ts).
-const UPDATES = mkdtempSync(join(tmpdir(), 'rdesk-updates-'));
+const UPDATES = mkdtempSync(join(tmpdir(), 'tabdoor-updates-'));
 writeFileSync(
   join(UPDATES, 'linux-x86_64.json'),
   JSON.stringify({ platform: 'linux-x86_64', version: '0.2.0', build: 1_800_000_000, commit: 'abc1234', file: 'tabdoor-agent-linux-x86_64', size: 3, sha256: '0'.repeat(64) }),
@@ -250,7 +250,7 @@ test('claims live in the database; old state files are imported once', async () 
   assert.ok(await reg.claim('dbdevice0001', SECRET));
   assert.equal(await reg.claim('dbdevice0001', 'x'.repeat(43)), false);
 
-  const dir = mkdtempSync(join(tmpdir(), 'rdesk-'));
+  const dir = mkdtempSync(join(tmpdir(), 'tabdoor-'));
   try {
     const file = join(dir, 'devices.json');
     const h = createHash('sha256').update(SECRET).digest('hex');
@@ -298,7 +298,7 @@ async function signup(email: string) {
 
 test('sign up, log in, log out', async () => {
   const cookie = await signup('alice@example.com');
-  assert.match(cookie, /^rdesk_session=/);
+  assert.match(cookie, /^tabdoor_session=/);
   assert.equal((await api('GET', '/api/me', null, cookie)).body.user.email, 'alice@example.com');
   assert.equal((await api('POST', '/api/signup', { email: 'ALICE@example.com', password: 'another long one' })).status, 409);
   assert.equal((await api('POST', '/api/signup', { email: 'bob@example.com', password: 'short' })).status, 400);
@@ -1373,7 +1373,7 @@ test('email: in the language the account uses, as HTML and text', async () => {
     assert.equal(last('nolang@example.com').subject, '重置您的 Tabdoor 密码');
 
     // Names people choose can't add markup.
-    const m = mails.planEnds('en', 'https://rdesk.example.com', { until: '2027-03-31', left: 1, workspaces: [{ name: '<img src=x>"&', plan: 'Pro' }], free: { devices: 2, members: 3, sharesPerDevice: 3 } });
+    const m = mails.planEnds('en', 'https://tabdoor.example.com', { until: '2027-03-31', left: 1, workspaces: [{ name: '<img src=x>"&', plan: 'Pro' }], free: { devices: 2, members: 3, sharesPerDevice: 3 } });
     assert.ok(m.html.includes('&lt;img src=x&gt;&quot;&amp;') && !m.html.includes('<img'));
     assert.ok(m.text.includes('- <img src=x>"&: Pro'));
   } finally {

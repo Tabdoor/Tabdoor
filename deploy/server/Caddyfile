@@ -1,4 +1,4 @@
-# TLS front for the hosted rdesk service. install-server.sh replaces the
+# TLS front for the hosted Tabdoor service. install-server.sh replaces the
 # example domain and installs this as /etc/caddy/Caddyfile. Caddy fetches and
 # renews the Let's Encrypt certificates automatically.
 #
@@ -19,11 +19,11 @@
 
 # Caddy's automatic redirect would point at :8443; redirect explicitly instead.
 # (Certificate challenges on port 80 are still answered.)
-http://rdesk.example.com, http://turn.rdesk.example.com {
+http://tabdoor.example.com, http://turn.tabdoor.example.com {
 	# Root certificate of Caddy's own CA, on servers installed with --lan
 	# (plain HTTP: clients need it before they can trust HTTPS here).
-	handle /rdesk-ca.crt {
-		root * /opt/rdesk/ca
+	handle /tabdoor-ca.crt {
+		root * /opt/tabdoor/ca
 		file_server
 	}
 	# Agent downloads work over plain HTTP too (machines that don't trust the
@@ -32,17 +32,17 @@ http://rdesk.example.com, http://turn.rdesk.example.com {
 		reverse_proxy 127.0.0.1:8080
 	}
 	handle {
-		redir https://rdesk.example.com{uri} permanent
+		redir https://tabdoor.example.com{uri} permanent
 	}
 }
 
-rdesk.example.com {
+tabdoor.example.com {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8080
 }
 
 # Only here so Caddy keeps a certificate for the TURN hostname; coturn uses it
-# (copied by rdesk-turn-cert). Real TLS traffic for this name goes to coturn.
-turn.rdesk.example.com {
+# (copied by tabdoor-turn-cert). Real TLS traffic for this name goes to coturn.
+turn.tabdoor.example.com {
 	respond 404
 }

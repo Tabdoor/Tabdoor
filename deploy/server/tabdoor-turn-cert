@@ -1,13 +1,13 @@
 #!/bin/sh
 # Give coturn the certificate Caddy keeps for the TURN hostname, and make
-# coturn reload it when it changed. Run by rdesk-turn-cert@<host>.timer hourly
+# coturn reload it when it changed. Run by tabdoor-turn-cert@<host>.timer hourly
 # (Caddy's own CA, used with --lan, issues 12-hour certificates).
 #
-#   rdesk-turn-cert turn.rdesk.example.com
+#   tabdoor-turn-cert turn.tabdoor.example.com
 set -eu
-HOST="${1:?usage: rdesk-turn-cert <turn hostname>}"
+HOST="${1:?usage: tabdoor-turn-cert <turn hostname>}"
 STORE=/var/lib/caddy/.local/share/caddy/certificates
-DIR=/etc/rdesk-turn
+DIR=/etc/tabdoor-turn
 
 SRC="$(find "$STORE" -path "*/$HOST/$HOST.crt" 2>/dev/null | head -n 1)"
 [ -n "$SRC" ] || { echo "Caddy has no certificate for $HOST yet" >&2; exit 1; }

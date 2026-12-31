@@ -1,4 +1,4 @@
-# The whole hosted service with Docker: PostgreSQL, the rdesk API and web app
+# The whole hosted service with Docker: PostgreSQL, the Tabdoor API and web app
 # (two images, apps/server/Dockerfile and apps/web/Dockerfile), Caddy in front
 # (HTTPS from Let's Encrypt, and routes.caddy: API paths to `api`, the rest to
 # `web`) and, optionally, a TURN relay and agent updates.
@@ -14,7 +14,7 @@
 # set CADDYFILE=Caddyfile.lan and CA_URL=http://caddy:8099/ in .env, and use
 # the turn-lan profile instead of turn.
 
-name: rdesk
+name: tabdoor
 
 x-api-build: &api-build
   context: ../..
@@ -24,13 +24,13 @@ services:
   db:
     image: postgres:17-alpine
     environment:
-      POSTGRES_USER: rdesk
+      POSTGRES_USER: tabdoor
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
-      POSTGRES_DB: rdesk
+      POSTGRES_DB: tabdoor
     volumes:
       - db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rdesk -d rdesk"]
+      test: ["CMD-SHELL", "pg_isready -U tabdoor -d tabdoor"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -38,9 +38,9 @@ services:
 
   api:
     build: *api-build
-    image: rdesk-api
+    image: tabdoor-api
     environment:
-      DATABASE_URL: postgresql://rdesk:${DB_PASSWORD}@db:5432/rdesk
+      DATABASE_URL: postgresql://tabdoor:${DB_PASSWORD}@db:5432/tabdoor
       # Caddy reaches it over the compose network (a private address).
       TRUST_PROXY: uniquelocal
       SIGNUP: ${SIGNUP:-open}
@@ -69,7 +69,7 @@ services:
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
-    image: rdesk-web
+    image: tabdoor-web
     restart: unless-stopped
 
   caddy:
@@ -155,10 +155,10 @@ services:
   # signatures themselves). Set UPDATES_REPO (and GITHUB_TOKEN if private).
   updates:
     build: *api-build
-    image: rdesk-api
+    image: tabdoor-api
     profiles: [updates]
     entrypoint: []
-    command: ["sh", "-c", "while :; do node /app/bin/rdesk-updates-sync.mjs || true; sleep 900; done"]
+    command: ["sh", "-c", "while :; do node /app/bin/tabdoor-updates-sync.mjs || true; sleep 900; done"]
     environment:
       UPDATES_REPO: ${UPDATES_REPO:?set UPDATES_REPO in .env}
       UPDATES_TAG: ${UPDATES_TAG:-nightly}

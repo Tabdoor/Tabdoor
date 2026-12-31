@@ -1,7 +1,7 @@
 <#
 Build the Windows agent package: dist\tabdoor-agent-windows-x86_64.zip
 
-  $env:RDESK_PROD_SIGNAL_URL = "wss://tabdoor.example.com"
+  $env:TABDOOR_PROD_SIGNAL_URL = "wss://tabdoor.example.com"
   packaging\windows\build-package.ps1
 
 The zip holds tabdoor-agent.exe, the GStreamer DLLs it and its plugins need
@@ -201,4 +201,4 @@ try {
 $mb = [Math]::Round((Get-Item $Out).Length / 1MB, 1)
 Write-Host ""
 Write-Host "Built $Out ($mb MB)"
-if (-not $env:RDESK_PROD_SIGNAL_URL) { Write-Host 'Note: built without RDESK_PROD_SIGNAL_URL; `init` will need --signal-url.' }
+if (-not $env:TABDOOR_PROD_SIGNAL_URL) { Write-Host 'Note: built without TABDOOR_PROD_SIGNAL_URL; `init` will need --signal-url.' }

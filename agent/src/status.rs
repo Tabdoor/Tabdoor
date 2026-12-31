@@ -287,7 +287,7 @@ mod linux {
         }
         let entry = output("getent", &["passwd", &user]).with_context(|| format!("no such user: {user}"))?;
         let home = entry.trim().split(':').nth(5).context("no home folder")?;
-        let exe = std::env::var_os("RDESK_BUNDLE").map_or_else(std::env::current_exe, |p| Ok(p.into()))?;
+        let exe = std::env::var_os("TABDOOR_BUNDLE").map_or_else(std::env::current_exe, |p| Ok(p.into()))?;
         let mut cmd = crate::platform::system_command("runuser");
         cmd.args(["-u", &user, "--", "env", "-u", "XDG_RUNTIME_DIR", "-u", "XDG_CONFIG_HOME", "-u", "XDG_CACHE_HOME"]);
         cmd.args([format!("HOME={home}"), format!("USER={user}"), format!("LOGNAME={user}")]);

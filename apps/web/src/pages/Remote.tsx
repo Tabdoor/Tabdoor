@@ -1,7 +1,7 @@
 import { BarChart3, ChevronLeft, Ellipsis, Expand, GripVertical, Hand, Keyboard, Maximize, MousePointerClick, Power, Upload, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
-import { parseConnectLocation } from '@rdesk/protocol';
+import { parseConnectLocation } from '@tabdoor/protocol';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -21,7 +21,7 @@ import { type Key, personName, tr, useT } from '@/remote/text';
 import { makeDraggable } from '@/remote/toolbar';
 import '@/remote/remote.css';
 
-const keySlot = (id: string) => `rdesk.key.${id}`;
+const keySlot = (id: string) => `tabdoor.key.${id}`;
 
 /** Who is watching, and what this browser can do about control. */
 function PeopleItems({ room, onTake, onRelease }: { room: Room; onTake: () => void; onRelease: () => void }) {

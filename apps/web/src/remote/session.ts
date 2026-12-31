@@ -2,7 +2,7 @@
 // Plain TS driving the <video> directly (no React in the input/media path);
 // the page component renders the chrome around it from the callbacks.
 
-import { importDeviceKey, mac, randomNonce, verifyMac } from '@rdesk/protocol';
+import { importDeviceKey, mac, randomNonce, verifyMac } from '@tabdoor/protocol';
 import { createRemoteCursor, type RemoteCursor } from './cursor';
 import { createPeoplePointers, type PeoplePointers } from './pointers';
 import { attachFiles, createTransferUi, type FileChannel, type TransferUi } from './files';
@@ -109,7 +109,7 @@ export interface BenchSnapshot {
 declare global {
   interface Window {
     /** Set while a session shows video. */
-    rdeskBench?: { owner: unknown; snapshot(windowMs?: number): BenchSnapshot | null; reset(): void };
+    tabdoorBench?: { owner: unknown; snapshot(windowMs?: number): BenchSnapshot | null; reset(): void };
   }
 }
 
@@ -524,7 +524,7 @@ class Session {
   private lastBytes: number | null = null;
   private lastAudioBytes: number | null = null;
   private latency: LatencyMeter | null = null;
-  /** The last second's figures, for bench scripts (`window.rdeskBench`). */
+  /** The last second's figures, for bench scripts (`window.tabdoorBench`). */
   private bench: Omit<BenchSnapshot, 'latency'> | null = null;
   private benchBytes: { bytes: number; at: number } | null = null;
   private incomingImage = { id: null as number | null, parts: [] as Uint8Array<ArrayBuffer>[] };
@@ -571,7 +571,7 @@ class Session {
     this.detachInput?.();
     clearInterval(this.statsTimer);
     this.latency?.stop();
-    if (window.rdeskBench?.owner === this) delete window.rdeskBench;
+    if (window.tabdoorBench?.owner === this) delete window.tabdoorBench;
     // Tell the agent why, so it can tell this from a broken link; and give
     // the message a moment to leave before the connection goes.
     const dc = this.channels.input;
@@ -737,7 +737,7 @@ class Session {
       this.latency?.stop();
       this.latency = new LatencyMeter(video);
       this.latency.start();
-      window.rdeskBench = {
+      window.tabdoorBench = {
         owner: this,
         snapshot: (windowMs = 5000) => (this.bench ? { ...this.bench, latency: this.latency?.summary(windowMs) ?? null } : null),
         reset: () => this.latency?.reset(),
@@ -867,7 +867,7 @@ class Session {
   /** The remote screen size that fits this window, or null if fitting is off here. */
   private wantedSize(): { w: number; h: number } | null {
     try {
-      if (localStorage.getItem('rdesk.autofit') === '0') return null;
+      if (localStorage.getItem('tabdoor.autofit') === '0') return null;
     } catch {
       // storage blocked: default on
     }
@@ -893,7 +893,7 @@ class Session {
     }
   }
 
-  /** Figures a bench script reads through `window.rdeskBench`, overlay or not. */
+  /** Figures a bench script reads through `window.tabdoorBench`, overlay or not. */
   private collectBench(report: RTCStatsReport, rttMs: number | null) {
     report.forEach((r) => {
       if (r.type !== 'inbound-rtp' || r.kind !== 'video') return;
