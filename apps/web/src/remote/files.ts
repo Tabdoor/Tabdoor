@@ -23,6 +23,7 @@ interface Row {
   progress(done: number): void;
   done(text: string, title?: string): void;
   fail(text: string): void;
+  close(): void;
 }
 
 interface OfferMsg {
@@ -34,7 +35,9 @@ interface OfferMsg {
 export interface TransferUi {
   row(label: string, size: number, onCancel?: () => void): Row;
   offer(msg: OfferMsg, onDownload: () => void): void;
-  notice(text: string): void;
+  /** Both return a function that removes it. */
+  notice(text: string): () => void;
+  action(text: string, button: string, onClick: () => void): () => void;
 }
 
 /** The transfer list (bottom left) and the download prompt, inside `list`. */
@@ -72,6 +75,7 @@ export function createTransferUi(list: HTMLElement): TransferUi {
       fail(text) {
         end('err', reasonText(text), 15000);
       },
+      close,
     };
   }
 
@@ -105,10 +109,34 @@ export function createTransferUi(list: HTMLElement): TransferUi {
   }
 
   function notice(text: string) {
-    row(text, 0).fail('');
+    const r = row(text, 0);
+    r.fail('');
+    return r.close;
   }
 
-  return { row, offer, notice };
+  function action(text: string, button: string, onClick: () => void) {
+    const el = document.createElement('div');
+    el.className = 'xfer offer';
+    el.innerHTML = '<div class="xfer-top"><span class="xfer-name"></span><button class="xfer-x" >×</button></div><div class="offer-actions"><button class="primary"></button></div>';
+    const name = el.querySelector<HTMLElement>('.xfer-name')!;
+    name.textContent = text;
+    name.title = text;
+    const close = () => el.remove();
+    const x = el.querySelector<HTMLButtonElement>('.xfer-x')!;
+    x.title = tr('dismiss');
+    x.onclick = close;
+    const go = el.querySelector<HTMLButtonElement>('.primary')!;
+    go.textContent = button;
+    go.onclick = () => {
+      close();
+      onClick();
+    };
+    list.prepend(el);
+    setTimeout(close, 30000);
+    return close;
+  }
+
+  return { row, offer, notice, action };
 }
 
 export interface FileChannel {
