@@ -16,8 +16,21 @@ interface Options {
   notice?: (text: string) => void;
 }
 
-/** Start sending input; returns a function that stops it. */
-export function attachInput(video: HTMLVideoElement, channels: Channels, remoteCursor: RemoteCursor | null, opts: Options = {}): () => void {
+/** What came of sending the local clipboard to the remote. */
+export type ClipSent = 'sent' | 'empty' | 'refused' | 'large' | 'failed';
+
+export interface Input {
+  /** Stop sending input. */
+  detach(): void;
+  /**
+   * Read the local clipboard and put it on the remote's, for pasting with the
+   * remote's own menus. Call it from a click: the browser may ask the user.
+   */
+  sendClipboard(): Promise<ClipSent>;
+}
+
+/** Start sending input. */
+export function attachInput(video: HTMLVideoElement, channels: Channels, remoteCursor: RemoteCursor | null, opts: Options = {}): Input {
   const remoteClipPending = opts.remoteClipPending ?? (() => false);
   const pasteFiles = opts.pasteFiles ?? null;
   const send = (ch: string, msg: object) => {
@@ -329,6 +342,38 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
     }
   };
 
+  const sendClipboard = async (): Promise<ClipSent> => {
+    let text = '';
+    let image: Blob | null = null;
+    try {
+      // Straight away, while the click still counts.
+      if (navigator.clipboard?.read) {
+        for (const item of await navigator.clipboard.read()) {
+          const type = item.types.find((t) => t.startsWith('image/'));
+          if (item.types.includes('text/plain')) text ||= await (await item.getType('text/plain')).text();
+          else if (type) image ??= await item.getType(type);
+        }
+      } else if (navigator.clipboard?.readText) text = await navigator.clipboard.readText();
+      else return 'refused';
+    } catch {
+      return 'refused';
+    }
+    if (!text && !image) return 'empty';
+    if (channels.input?.readyState !== 'open') return 'failed';
+    if (text && new Blob([text]).size > MAX_TEXT_BYTES) return 'large';
+    try {
+      if (text) send('input', { t: 'clip', text });
+      else {
+        const png = image!.type === 'image/png' ? image! : await toPng(image!);
+        if (png.size > MAX_IMAGE_BYTES) return 'large';
+        await sendImage(png);
+      }
+      return 'sent';
+    } catch {
+      return text ? 'large' : 'failed'; // text: over the connection's own message limit
+    }
+  };
+
   // Touch as a trackpad:
   //   one finger      moves the pointer; a quick tap clicks (twice: double-click)
   //   press and hold  then move: drags (left button held until you lift)
@@ -516,7 +561,7 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
   window.addEventListener('blur', releaseAll);
   window.addEventListener('focus', pushClipboard);
 
-  return () => {
+  const detach = () => {
     video.removeEventListener(moveEvent, onPointerMove as EventListener);
     if (moveTimer) clearTimeout(moveTimer);
     video.removeEventListener('pointerdown', onPointerDown);
@@ -535,6 +580,7 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
     window.removeEventListener('blur', releaseAll);
     window.removeEventListener('focus', pushClipboard);
   };
+  return { detach, sendClipboard };
 }
 
 /** Files copied in a file manager, as opposed to image data (a screenshot or
