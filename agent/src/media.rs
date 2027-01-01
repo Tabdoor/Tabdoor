@@ -1357,7 +1357,16 @@ fn wire_data_channel(
                     pinger.pong(ts, v.get("at").and_then(Value::as_f64));
                 }
             }
-            Some("clipimg" | "clip") if !gates.clipboard() => {}
+            Some("clipimg" | "clip" | "clip-get") if !gates.clipboard() => {}
+            // A browser that just got control (or reconnected) asks for what
+            // was copied here in the last `within` ms, which went to whoever
+            // had control then, or to nobody.
+            Some("clip-get") => {
+                let within = v.get("within").and_then(Value::as_u64).unwrap_or(0);
+                if links.room.holds(&sid) {
+                    let _ = links.clip.send(ClipCmd::Resend(std::time::Duration::from_millis(within)));
+                }
+            }
             // Pasting sets the clipboard right before the paste keys: only
             // whoever controls the desktop (or takes control now) may.
             Some("clipimg" | "clip") if !links.room.claim(&sid) => {}

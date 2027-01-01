@@ -6,6 +6,7 @@ import { importDeviceKey, mac, randomNonce, verifyMac } from '@tabdoor/protocol'
 import { createRemoteCursor, type RemoteCursor } from './cursor';
 import { createPeoplePointers, type PeoplePointers } from './pointers';
 import { attachFiles, createTransferUi, type FileChannel, type TransferUi } from './files';
+import { LocalClipboard } from './clipboard';
 import { attachInput, type Channels } from './input';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { LatencyMeter, type LatencySummary } from './latency';
@@ -130,8 +131,8 @@ export class RemoteController {
   /** Plays the remote sound, apart from the video so it can stay muted. */
   readonly audio = new Audio();
   readonly transfers: TransferUi;
-  /** Remote clipboard item waiting for this window to get focus. */
-  pendingClip: { text?: string; png?: Blob } | null = null;
+  /** Writes what's copied on the remote to this computer's clipboard. */
+  readonly clipboard: LocalClipboard;
   /**
    * Automatic route trying the relay instead of a lossy direct path: 'off'
    * (direct), 'trying' (on the relay, measuring), 'on' (the relay was
@@ -152,13 +153,9 @@ export class RemoteController {
     this.cursor = createRemoteCursor(view.video, view.cursorImg);
     this.pointers = createPeoplePointers(view.video, view.pointers);
     this.transfers = createTransferUi(view.transfers);
-    window.addEventListener('focus', this.onFocus);
+    this.clipboard = new LocalClipboard(this.transfers);
     window.addEventListener('pagehide', this.onPageHide);
   }
-
-  private onFocus = () => {
-    if (this.pendingClip) this.writeLocalClipboard(this.pendingClip);
-  };
 
   start() {
     void this.connect();
@@ -228,7 +225,7 @@ export class RemoteController {
     this.session?.close();
     this.cursor.dispose();
     this.pointers.dispose();
-    window.removeEventListener('focus', this.onFocus);
+    this.clipboard.dispose();
   }
 
   resume() {
@@ -255,10 +252,22 @@ export class RemoteController {
 
   /** The agent said who is here. */
   setRoom(room: Room | null) {
+    const controls = (r: Room | null) => r !== null && r.holder === r.me;
+    if (controls(room) && !controls(this.room)) this.askClipboard();
     this.room = room;
     this.cursor.watch(room !== null && room.people.length > 1 && room.holder !== room.me);
     this.pointers.setRoom(room);
     this.view.onRoom?.(room);
+  }
+
+  /**
+   * Just got control, or reconnected: what was copied on the remote meanwhile
+   * didn't come here. Ask for it, but only if it was copied since this window
+   * got focus: otherwise the local clipboard may hold something newer.
+   */
+  private askClipboard() {
+    const within = this.clipboard.focusedFor();
+    if (within !== null) this.session?.sendInput({ t: 'clip-get', within });
   }
 
   /** Ctrl+Alt+Del on the remote (browsers can't send it as keys). */
@@ -473,21 +482,6 @@ export class RemoteController {
     this.view.onStatus(null);
     this.view.onToolbar(true);
     this.view.video.focus();
-  }
-
-  // Remote clipboard -> local. Browsers only allow writing while the page has
-  // focus; if it doesn't (you switched apps right after copying), keep the
-  // item and write it when the window is focused again.
-  writeLocalClipboard(item: { text?: string; png?: Blob }) {
-    this.pendingClip = item;
-    const write = item.png
-      ? navigator.clipboard?.write([new ClipboardItem({ 'image/png': item.png })])
-      : navigator.clipboard?.writeText(item.text ?? '');
-    write
-      ?.then(() => {
-        if (this.pendingClip === item) this.pendingClip = null;
-      })
-      .catch(() => {});
   }
 }
 
@@ -797,7 +791,8 @@ class Session {
     video.onloadedmetadata = () => this.maybeFit(false);
 
     this.detachInput = attachInput(video, channels, this.ctl.cursor, {
-      remoteClipPending: () => this.ctl.pendingClip !== null,
+      remoteClipPending: () => this.ctl.clipboard.remoteNewer,
+      notice: (text) => void this.ctl.transfers.notice(text),
       pasteFiles: (files) => (this.files ? this.files.pasteFiles(files) : Promise.reject(new Error('not connected'))),
     });
     this.statsTimer = setInterval(() => void this.updateStats(), 1000);
@@ -837,10 +832,12 @@ class Session {
     } else if (msg.t === 'rate') {
       this.rate = msg;
     } else if (msg.t === 'clip' && typeof msg.text === 'string') {
-      this.ctl.writeLocalClipboard({ text: msg.text });
+      this.ctl.clipboard.receive({ text: msg.text });
+    } else if (msg.t === 'clip-big') {
+      this.ctl.clipboard.tooBig();
     } else if (msg.t === 'clipimg') {
       const png = this.addImageChunk(msg);
-      if (png) this.ctl.writeLocalClipboard({ png });
+      if (png) this.ctl.clipboard.receive({ png });
     }
   }
 

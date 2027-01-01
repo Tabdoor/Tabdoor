@@ -192,8 +192,8 @@ impl<C: Chan> Room<C> {
         }
     }
 
-    #[cfg(test)]
-    fn holds(&self, sid: &str) -> bool {
+    /// Whether this browser controls the desktop.
+    pub fn holds(&self, sid: &str) -> bool {
         self.st.lock().unwrap().holder.as_deref() == Some(sid)
     }
 

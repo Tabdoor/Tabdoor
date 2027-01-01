@@ -7,7 +7,7 @@
 import { INK, Y, W, G, line, rect, path, dot, ring, win, lines, pointer, person, spark, squiggle, face, monitor, rack, coin, check, wobble } from './ink.ts';
 
 /** Scenes for blog posts. */
-export const SCENES = ['launch', 'vps', 'compare', 'team', 'agent', 'speed'] as const;
+export const SCENES = ['launch', 'vps', 'compare', 'team', 'agent', 'speed', 'gateway'] as const;
 /** Scenes for the pricing page (its header, then one per plan) and the help center (its header, then one per topic). */
 const PAGE_SCENES = ['pricing', 'free', 'pro', 'crew', 'selfhost', 'help', 'start', 'install', 'connect', 'use', 'manage', 'secure', 'fix'] as const;
 export type Scene = (typeof SCENES)[number] | (typeof PAGE_SCENES)[number];
@@ -20,6 +20,7 @@ export const TINT: Record<Scene, string> = {
   team: '#f3efe6',
   agent: '#fff1a8',
   speed: '#ffd400',
+  gateway: '#f3efe6',
   pricing: '#ffd400',
   free: '#f3efe6',
   pro: '#fff1a8',
@@ -97,6 +98,16 @@ ${path('M446 112l14-10M452 134h18M446 156l14 10')}
 ${person(92, 192, { look: 1, hair: 'short', shirt: W, arms: path('M30 62c20 0 36-12 46-28') })}
 ${path('M176 176v-14M166 160h20M198 186l8-8')}${ring(176, 206, 30)}${path('M176 206l12-14')}${dot(176, 206, 3.4)}
 ${spark(150, 74)}${spark(498, 278, 0.7)}${squiggle(36, 84)}`,
+
+  // A browser and three machines: a gate in the middle that every line goes
+  // through, and one yellow line that goes over it.
+  gateway: `
+<path d="M150 104C190 10 330 8 398 58" fill="none" stroke="${INK}" stroke-width="11" stroke-linecap="round"/><path d="M150 104C190 10 330 8 398 58" fill="none" stroke="${Y}" stroke-width="5" stroke-linecap="round"/>
+${win(34, 104, 152, 126)}${rect(54, 152, 84, 56)}${path('M54 168h84')}${pointer(124, 178)}
+${path('M186 170h50')}${path('M300 156L398 66M300 170h98M300 184l98 86')}
+${path('M236 252v-74a32 32 0 0 1 64 0v74z', W)}${path('M252 252v-70a16 16 0 0 1 32 0v70z', G)}${dot(275, 216, 3.4)}${path('M218 252h100')}
+${rack(398, 38, 88, 1)}${rack(398, 150, 88, 1)}${rack(398, 252, 88, 1)}
+${spark(222, 100, 0.8)}${spark(352, 262, 0.7)}${squiggle(70, 270)}`,
 
   // Three desktops, each on a taller step, and someone with a coin.
   pricing: `

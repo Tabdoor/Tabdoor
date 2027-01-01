@@ -543,6 +543,10 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str,
                 clipboard::ClipData::Png(png) => {
                     std::thread::spawn(move || media::send_image(&dc, &png));
                 }
+                // The browser says so, and pastes the remote's own clipboard.
+                clipboard::ClipData::TooLarge => {
+                    dc.send_string(Some(&json!({ "t": "clip-big" }).to_string()));
+                }
                 clipboard::ClipData::Files(_) => unreachable!("handled above"),
             }
         })
