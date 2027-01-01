@@ -8,13 +8,16 @@
 
 mod actions;
 mod auth;
+mod chan;
 mod clipboard;
 mod collab;
 mod config;
 mod cursor;
 mod desktop_session;
 mod display;
+mod fallback;
 mod files;
+mod gather;
 mod hwenc;
 mod input;
 mod install;
@@ -23,6 +26,8 @@ mod machine;
 mod media;
 mod platform;
 mod rate;
+mod relay;
+mod rtc;
 mod status;
 mod tls;
 mod tray;
@@ -42,7 +47,8 @@ use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
 use config::Config;
-use media::{Encoder, IceServer, Links, MediaOpts, Peer};
+use collab::Chan;
+use media::{Encoder, IceServer, Links, MediaOpts, Peer, Transport};
 
 #[derive(Parser)]
 #[command(name = "tabdoor-agent", version, about = "Stream this machine's desktop to your browser")]
@@ -150,6 +156,10 @@ enum Cmd {
         display: Option<String>,
         #[arg(long, value_enum, default_value_t = Encoder::Auto)]
         encoder: Encoder,
+        /// What carries the stream to a new session. str0m is being
+        /// built.
+        #[arg(long, value_enum, default_value_t = Transport::Webrtcbin)]
+        transport: Transport,
         /// Frame rate over the internet.
         #[arg(long, default_value_t = 30)]
         fps: u32,
@@ -320,7 +330,7 @@ pub enum Ctl {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,arboard=warn".into());
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,arboard=warn,turn_client_proto=error".into());
     match &cli.log_file {
         Some(path) => {
             if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -455,7 +465,7 @@ fn main() -> Result<()> {
             std::fs::write(out_dir.join(format!("{platform}.json.sig")), &sig)?;
             println!("{platform}: version {} build {} ({}), {} bytes", m.version, m.build, m.commit, m.size);
         }
-        Cmd::Run { display, encoder, fps, bitrate_kbps, fast_fps, fast_bitrate_kbps, no_resize, no_console, session_child, session_cmd } => {
+        Cmd::Run { display, encoder, transport, fps, bitrate_kbps, fast_fps, fast_bitrate_kbps, no_resize, no_console, session_child, session_cmd } => {
             // Linux: a newer build may be waiting in ~/.local/share/tabdoor/updates.
             #[cfg(unix)]
             update::forward_to_staged();
@@ -483,6 +493,7 @@ fn main() -> Result<()> {
             let opts = MediaOpts {
                 desktop: platform::open(display)?,
                 encoder,
+                transport,
                 fps: fps.clamp(5, 60),
                 bitrate_kbps: bitrate_kbps.clamp(300, 50_000),
                 fast_fps: fast_fps.clamp(5, MAX_FAST_FPS),
@@ -526,7 +537,7 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str,
             let dc = chans.input;
             match data {
                 clipboard::ClipData::Text(text) => {
-                    dc.send_string(Some(&json!({ "t": "clip", "text": text }).to_string()));
+                    dc.send(&json!({ "t": "clip", "text": text }).to_string());
                 }
                 // Images take a while to send; don't hold up the clipboard thread.
                 clipboard::ClipData::Png(png) => {
@@ -534,7 +545,7 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str,
                 }
                 // The browser says so, and pastes the remote's own clipboard.
                 clipboard::ClipData::TooLarge => {
-                    dc.send_string(Some(&json!({ "t": "clip-big" }).to_string()));
+                    dc.send(&json!({ "t": "clip-big" }).to_string());
                 }
                 clipboard::ClipData::Files(_) => unreachable!("handled above"),
             }
@@ -589,6 +600,7 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str,
     );
     let mut backoff = Duration::from_secs(1);
     let mut lockout = Lockout::default();
+    let mut fallback = fallback::Fallback::load(cfg_path.with_extension("transport.json"));
     // Settings from the dashboard override the command line while connected.
     let mut current_opts = opts.clone();
     let mut capture_failed_at = None;
@@ -641,6 +653,7 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str,
             links,
             sessions: &mut sessions,
             lockout: &mut lockout,
+            fallback: &mut fallback,
             cfg: &mut cfg,
             cfg_path: &cfg_path,
             upd: &mut upd,
@@ -939,6 +952,10 @@ impl Lockout {
     }
 }
 
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
 enum State {
     Joined,
     Challenged { nonce: String },
@@ -957,6 +974,8 @@ struct Session {
     who: String,
     /// For the tray icon, once streaming.
     viewer: ipc::Viewer,
+    /// What it streams over and since when, once it does.
+    over: Option<(Transport, Instant)>,
 }
 
 struct Agent<'a> {
@@ -966,6 +985,8 @@ struct Agent<'a> {
     links: Links,
     sessions: &'a mut HashMap<String, Session>,
     lockout: &'a mut Lockout,
+    /// Who str0m couldn't reach.
+    fallback: &'a mut fallback::Fallback,
     /// When screen capture last failed (across reconnects to the server).
     capture_failed_at: &'a mut Option<std::time::Instant>,
     cfg: &'a mut Config,
@@ -1053,6 +1074,7 @@ impl Agent<'_> {
             "notice": platform::screen_notice(),
             "access": self.cfg.access(),
             "actions": actions::available(),
+            "transports": Transport::ALL.map(Transport::name),
             "system": machine::snapshot(),
             // No desktop session (--session-cmd): one starts on connecting.
             "signedOut": self.desktop_session.as_ref().map(|s| !s.running()),
@@ -1076,6 +1098,11 @@ impl Agent<'_> {
         self.opts.fast_fps = num("fastFps", 5, MAX_FAST_FPS).unwrap_or(base.fast_fps);
         self.opts.fast_bitrate_kbps = num("fastBitrateKbps", 300, MAX_FAST_KBPS).unwrap_or(base.fast_bitrate_kbps);
         self.opts.allow_resize = flag("allowResize").unwrap_or(base.allow_resize);
+        // For new sessions; the running ones keep theirs.
+        self.opts.transport = s.get("transport").and_then(Value::as_str).and_then(Transport::named).unwrap_or(base.transport);
+        if self.fallback.chosen(self.opts.transport.name()) {
+            tracing::info!("new sessions go over {}", self.opts.transport.name());
+        }
         self.links.gates.resize.store(self.opts.allow_resize, Relaxed);
         let virtual_display = flag("virtualDisplay").unwrap_or(false);
         platform::set_virtual_display(virtual_display);
@@ -1203,6 +1230,56 @@ impl Agent<'_> {
         }
     }
 
+    /// The transport a new session gets: the one chosen on the dashboard or the
+    /// command line, unless it failed for them. The one place that decides.
+    fn transport_for(&mut self, sid: &str) -> Transport {
+        if self.opts.transport == Transport::Str0m {
+            if let Some(why) = self.fallback.why(&self.fallback_id(&self.sessions[sid].who), unix_now()) {
+                tracing::info!("[{sid}] webrtcbin instead of str0m, which failed for {} before ({why})", self.sessions[sid].who);
+                return Transport::Webrtcbin;
+            }
+            let id = self.fallback_id(&self.sessions[sid].who);
+            if self.fallback.once(&id, unix_now()) {
+                tracing::info!("[{sid}] webrtcbin for this session: str0m just didn't reach {}, which may be the relay or the network", self.sessions[sid].who);
+                return Transport::Webrtcbin;
+            }
+        }
+        self.opts.transport
+    }
+
+    /// `who` for `fallback`'s file, which is to name nobody.
+    fn fallback_id(&self, who: &str) -> String {
+        auth::mac(&self.links.key, "transport", "", who)
+    }
+
+    /// Before a session is dropped: whether its transport failed.
+    fn judge_transport(&mut self, sid: &str, reason: &str) {
+        let Some(Session { state: State::Active(peer), over: Some((transport, since)), who, .. }) = self.sessions.get(sid) else { return };
+        let outcome = fallback::outcome(peer.reached(), since.elapsed(), reason);
+        let (who, now) = (who.clone(), unix_now());
+        let began = now.saturating_sub(since.elapsed().as_secs());
+        let id = self.fallback_id(&who);
+        if *transport != Transport::Str0m {
+            if self.opts.transport == Transport::Str0m {
+                let cleared = self.fallback.webrtcbin_ended(&id, began, outcome, now);
+                if outcome == fallback::Outcome::Unreached {
+                    let next = if cleared { "; not str0m's failure then, which gets another try" } else { "" };
+                    tracing::warn!("[{sid}] webrtcbin didn't reach {who} either ({reason}): the network is in the way, or no relay works{next}");
+                }
+            }
+            return;
+        }
+        match self.fallback.ended(&id, began, outcome, reason, now) {
+            Some(time) => tracing::warn!(
+                "[{sid}] str0m failed for {who} ({outcome:?}: {reason}): new sessions get webrtcbin for the next {} h",
+                time.as_secs() / 3600
+            ),
+            None if outcome == fallback::Outcome::Dropped => tracing::info!("[{sid}] str0m lost its connection ({reason}); once more soon, and {who} gets webrtcbin"),
+            None if outcome == fallback::Outcome::Unreached => tracing::info!("[{sid}] str0m didn't reach {who} ({reason})"),
+            None => {}
+        }
+    }
+
     /// Start the stream for an authenticated session.
     fn start_stream(&mut self, sid: &str) {
         let sid = sid.to_string();
@@ -1210,16 +1287,24 @@ impl Agent<'_> {
         let ice = self.sessions[&sid].ice.clone();
         // The offer is MACed with this session's handshake key.
         let links = Links { key, ..self.links.clone() };
-        match Peer::start(&sid, &self.opts, &ice, &links) {
+        let mut transport = self.transport_for(&sid);
+        let mut peer = media::start_peer(transport, &sid, &self.opts, &ice, &links);
+        if let (Err(e), Transport::Str0m) = (&peer, transport) {
+            tracing::warn!("[{sid}] str0m could not start: {e:#}; webrtcbin instead");
+            transport = Transport::Webrtcbin;
+            peer = media::start_peer(transport, &sid, &self.opts, &ice, &links);
+        }
+        match peer {
             Ok(peer) => {
                 let first = self.active().next().is_none();
                 let sess = self.sessions.get_mut(&sid).unwrap();
-                tracing::info!("[{sid}] authenticated; streaming to {}", sess.who);
-                self.links.room.join(&sid, &sess.who, peer.chans.clone());
+                tracing::info!("[{sid}] authenticated; streaming to {} over {}", sess.who, transport.name());
+                self.links.room.join(&sid, &sess.who, peer.chans().clone());
                 sess.state = State::Active(peer);
+                sess.over = Some((transport, Instant::now()));
                 sess.viewer = ipc::Viewer {
                     who: sess.who.clone(),
-                    since: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+                    since: unix_now(),
                 };
                 self.publish_viewers();
                 if first {
@@ -1238,6 +1323,7 @@ impl Agent<'_> {
         match c {
             Ctl::EndSession { sid, reason } => {
                 if self.sessions.contains_key(&sid) {
+                    self.judge_transport(&sid, &reason);
                     self.bye(&sid, &reason);
                 }
             }
@@ -1362,7 +1448,7 @@ impl Agent<'_> {
                     return;
                 }
                 let ice = serde_json::from_value(v.get("iceServers").cloned().unwrap_or_default()).unwrap_or_default();
-                self.sessions.insert(sid, Session { ice, state: State::Joined, key: self.links.key.clone(), who: "link".into(), viewer: ipc::Viewer::default() });
+                self.sessions.insert(sid, Session { ice, state: State::Joined, key: self.links.key.clone(), who: "link".into(), viewer: ipc::Viewer::default(), over: None });
             }
             // The browser's link to the server closed. A connected session
             // doesn't need it (the browser says goodbye on the data channel,
@@ -1371,11 +1457,17 @@ impl Agent<'_> {
                 Some(Session { state: State::Active(p), .. }) if p.connected() => {
                     tracing::info!("[{sid}] the browser lost the server; the session carries on peer to peer");
                 }
-                _ => self.drop_session(&sid),
+                _ => {
+                    self.judge_transport(&sid, "the browser left");
+                    self.drop_session(&sid);
+                }
             },
-            // Ended by the server: the dashboard disconnected it, a share link
-            // was revoked.
-            "bye" => self.drop_session(&sid),
+            // Ended by the browser, or by the server: the dashboard
+            // disconnected it, a share link was revoked.
+            "bye" => {
+                self.judge_transport(&sid, s("reason"));
+                self.drop_session(&sid);
+            }
             "hello" => {
                 let cnonce = s("cnonce");
                 let pass = s("pass");
@@ -1390,7 +1482,7 @@ impl Agent<'_> {
                     let Some(server_key) = server_key else {
                         return self.bye(&sid, "this desktop accepts only its connect link");
                     };
-                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                    let now = unix_now();
                     match auth::verify_pass(&server_key, pass, &device_id, &sid, now) {
                         Ok(p) => {
                             tracing::info!("[{sid}] connect pass for {}", p.user);
@@ -1464,6 +1556,7 @@ impl Agent<'_> {
                 };
                 if let Err(e) = res {
                     tracing::warn!("[{sid}] {e:#}");
+                    self.judge_transport(&sid, "bad answer");
                     self.bye(&sid, "bad answer");
                 }
             }

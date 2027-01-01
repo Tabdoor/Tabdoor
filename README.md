@@ -120,6 +120,8 @@ Tests: `TEST_DATABASE_URL=postgresql:///tabdoor_test pnpm --filter @tabdoor/serv
 Agent options (`tabdoor-agent run --help`): `--display`, `--encoder auto|software|openh264|x264|va|nvenc`,
 `--fps` (default 30), `--bitrate-kbps` (default 4000), `--fast-fps` / `--fast-bitrate-kbps`
 (on a LAN, default 60 / 20000), `--no-resize`. Dashboard settings override these.
+`--transport str0m` tries the transport being built to replace GStreamer's `webrtcbin`
+(the default); the dashboard can choose it per desktop.
 
 ## Deploy the hosted service
 
