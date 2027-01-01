@@ -7,6 +7,7 @@ import { createRemoteCursor, type RemoteCursor } from './cursor';
 import { createPeoplePointers, type PeoplePointers } from './pointers';
 import { attachFiles, createTransferUi, type FileChannel, type TransferUi } from './files';
 import { LocalClipboard } from './clipboard';
+import { CHECK_AFTER_MS, ScreenFit, type Size } from './fit';
 import { attachInput, type Channels } from './input';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { LatencyMeter, type LatencySummary } from './latency';
@@ -119,7 +120,8 @@ export class RemoteController {
   private session: Session | null = null;
   private stopped = false;
   private retryTimer?: ReturnType<typeof setTimeout>;
-  resizedThisSession = false;
+  /** Which size was asked for; outlives a reconnect (Windows restarts the agent to resize). */
+  readonly screenFit = new ScreenFit();
   /** When this browser last asked for its size with the fit button. */
   private fitAskedAt = 0;
   /** Reconnecting after someone else resized the screen: don't resize it back. */
@@ -234,7 +236,6 @@ export class RemoteController {
   }
 
   fit() {
-    this.resizedThisSession = false;
     this.fitAskedAt = performance.now();
     this.session?.maybeFit(true);
   }
@@ -254,7 +255,10 @@ export class RemoteController {
   setRoom(room: Room | null) {
     const controls = (r: Room | null) => r !== null && r.holder === r.me;
     if (controls(room) && !controls(this.room)) this.askClipboard();
+    const alone = room?.people.length === 1 && (this.room?.people.length ?? 0) > 1;
     this.room = room;
+    // The size stayed put while others watched; now it follows this window again.
+    if (alone) this.session?.maybeFit(false, true);
     this.cursor.watch(room !== null && room.people.length > 1 && room.holder !== room.me);
     this.pointers.setRoom(room);
     this.view.onRoom?.(room);
@@ -294,8 +298,7 @@ export class RemoteController {
 
   /** The window was resized: refit once it settles. */
   windowResized() {
-    this.resizedThisSession = false;
-    this.session?.maybeFit(false);
+    this.session?.maybeFit(false, true);
   }
 
   get files(): FileChannel | null {
@@ -415,7 +418,7 @@ export class RemoteController {
     // keep their size rather than fit it back to this window.
     if (s.reason === 'resize' && performance.now() - this.fitAskedAt > 30_000) {
       this.keepSize = true;
-      this.resizedThisSession = true;
+      this.screenFit.settle(windowSize(this.prefs.scale));
     }
     const delay = s.reason === 'resize' ? 200 : Math.min(30_000, 1000 * 2 ** Math.min(this.attempt++, 5));
     this.view.onStatus({
@@ -485,6 +488,21 @@ export class RemoteController {
   }
 }
 
+/** The remote screen size that fills this window. */
+function windowSize(scale: number): Size {
+  // Round down: a remote screen larger than the window would be scaled down a bit.
+  return { w: Math.floor((window.innerWidth * scale) / 8) * 8, h: Math.floor((window.innerHeight * scale) / 8) * 8 };
+}
+
+/** The remote screen follows the window; off with localStorage `tabdoor.autofit` = '0'. */
+export function autoFits(): boolean {
+  try {
+    return localStorage.getItem('tabdoor.autofit') !== '0';
+  } catch {
+    return true; // storage blocked
+  }
+}
+
 class Session {
   reason = '';
   wasConnected = false;
@@ -512,6 +530,7 @@ class Session {
   private onRelay = false;
   private detachInput?: () => void;
   private statsTimer?: ReturnType<typeof setInterval>;
+  private fitTimer?: ReturnType<typeof setTimeout>;
   private readonly path = new PathReporter((m) => this.send(m));
   private done!: (reason: string) => void;
   private rate: { kbps: number; fast?: boolean; boost?: boolean; queueMs?: number; rttMs?: number; loss: number } | null = null;
@@ -560,6 +579,7 @@ class Session {
 
   close() {
     this.closed = true;
+    clearTimeout(this.fitTimer);
     this.ctl.view.onQuality?.(null);
     if (this.ctl.room) this.ctl.setRoom(null);
     this.detachInput?.();
@@ -654,7 +674,7 @@ class Session {
         }
         // The window's size comes along, so the agent can size the screen
         // before the stream starts (no picture at the old size, no reconnect).
-        const fit = this.ctl.keepSize ? null : this.wantedSize();
+        const fit = this.ctl.keepSize || !autoFits() ? null : windowSize(this.ctl.prefs.scale);
         this.ctl.keepSize = false;
         this.send({ type: 'auth', mac: await mac(this.key!, 'client', this.sid, msg.nonce), ...(fit ? { fit } : {}) });
         this.ctl.view.onStatus({ text: tr('startingStream') });
@@ -861,33 +881,32 @@ class Session {
     if (dc && dc.readyState === 'open') dc.send(JSON.stringify(msg));
   }
 
-  /** The remote screen size that fits this window, or null if fitting is off here. */
-  private wantedSize(): { w: number; h: number } | null {
-    try {
-      if (localStorage.getItem('tabdoor.autofit') === '0') return null;
-    } catch {
-      // storage blocked: default on
-    }
-    // Round down: a remote screen larger than the window would be scaled down a bit.
-    const { scale } = this.ctl.prefs;
-    return { w: Math.floor((window.innerWidth * scale) / 8) * 8, h: Math.floor((window.innerHeight * scale) / 8) * 8 };
+  /**
+   * Ask the agent to match the remote screen to this window, if it doesn't.
+   * `force`: the fit button, which asks in any case. `changed`: see ScreenFit.
+   */
+  maybeFit(force: boolean, changed = false) {
+    if (this.channels.input?.readyState !== 'open' || (!force && !autoFits())) return;
+    const want = windowSize(this.ctl.prefs.scale);
+    if (force) this.ctl.screenFit.settle(want);
+    else if (!this.ctl.screenFit.ask(want, this.pictureSize(), changed)) return;
+    this.requestSize(want, force);
+    clearTimeout(this.fitTimer);
+    this.fitTimer = setTimeout(() => {
+      const now = windowSize(this.ctl.prefs.scale);
+      if (this.ctl.screenFit.retry(now, this.pictureSize())) this.requestSize(now, false);
+    }, CHECK_AFTER_MS);
   }
 
-  /** Ask the agent to match the remote screen to this window (once per session). */
-  maybeFit(force: boolean) {
-    const dc = this.channels.input;
-    if (!dc || dc.readyState !== 'open') return;
+  private pictureSize(): Size {
     const { video } = this.ctl.view;
-    const want = this.wantedSize();
-    if (!want) return;
-    const { w, h } = want;
-    const off = Math.abs(video.videoWidth - w) > 32 || Math.abs(video.videoHeight - h) > 32;
-    if (force || (off && !this.ctl.resizedThisSession)) {
-      this.ctl.resizedThisSession = true;
-      // `manual`: asked for with the fit button. With others watching, the
-      // agent resizes only for that, not for a window resize.
-      dc.send(JSON.stringify({ t: 'resize', w, h, manual: force }));
-    }
+    return { w: video.videoWidth, h: video.videoHeight };
+  }
+
+  private requestSize({ w, h }: Size, manual: boolean) {
+    // `manual`: asked for with the fit button. With others watching, the
+    // agent resizes only for that, not for a window resize.
+    this.sendInput({ t: 'resize', w, h, manual });
   }
 
   /** Figures a bench script reads through `window.tabdoorBench`, overlay or not. */

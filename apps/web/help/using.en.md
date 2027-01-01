@@ -9,7 +9,7 @@ description: The toolbar, keyboard shortcuts, clipboard, files, sound, screen si
 | Button | What it does |
 |---|---|
 | Fullscreen | Fills the screen. In Chrome and Edge it also sends Esc, Alt+Tab and the Windows key to the remote |
-| Resize | Fits the remote screen to this window |
+| Resize | Fits the remote screen to this window, for everyone. Appears when someone else is watching too; otherwise that happens by itself |
 | Ctrl+Alt+Del | On Windows, for the sign-in screen, the lock screen and Task Manager |
 | Upload | Sends files to the Downloads folder on the remote |
 | Stats | Shows delay, frame rate, bitrate, loss and the route. Also <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> |

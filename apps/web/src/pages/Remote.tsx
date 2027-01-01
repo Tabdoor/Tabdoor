@@ -15,7 +15,7 @@ import { personColor } from '@/remote/pointers';
 import { loadPrefs, type Prefs } from '@/remote/prefs';
 import type { Quality } from '@/remote/quality';
 import { regionRtt } from '@/remote/relay';
-import { RemoteController, type Features, type Room, type Status } from '@/remote/session';
+import { autoFits, RemoteController, type Features, type Room, type Status } from '@/remote/session';
 import { attachSoftKeyboard, tap } from '@/remote/softkeys';
 import { type Key, personName, tr, useT } from '@/remote/text';
 import { makeDraggable } from '@/remote/toolbar';
@@ -207,6 +207,8 @@ export function RemoteScreen({ deviceId, shareToken = null }: { deviceId: string
   const [room, setRoom] = useState<Room | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const shared = room !== null && room.people.length > 1;
+  // Alone, the remote screen follows the window by itself.
+  const canFit = shared || !autoFits();
   const notice = controlNotice(room, busy);
   const people = room && shared && (
     <PeopleItems room={room} onTake={() => ctlRef.current?.takeControl()} onRelease={() => ctlRef.current?.releaseControl()} />
@@ -493,9 +495,11 @@ export function RemoteScreen({ deviceId, shareToken = null }: { deviceId: string
                 {people && <DropdownMenuSeparator />}
                 <ConnectionItems {...connection} />
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => ctlRef.current?.fit()}>
-                  <Expand /> {shared ? t('fitScreenAll') : t('fitScreen')}
-                </DropdownMenuItem>
+                {canFit && (
+                  <DropdownMenuItem onSelect={() => ctlRef.current?.fit()}>
+                    <Expand /> {shared ? t('fitScreenAll') : t('fitScreen')}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onSelect={() => fileRef.current?.click()}>
                   <Upload /> {t('upload')}
                 </DropdownMenuItem>
@@ -515,9 +519,11 @@ export function RemoteScreen({ deviceId, shareToken = null }: { deviceId: string
         <Button variant="ghost" size="icon" title={t('fullscreen')} onClick={fullscreen}>
           <Maximize />
         </Button>
-        <Button variant="ghost" size="icon" title={shared ? t('fitWindowAll') : t('fitWindow')} onClick={() => ctlRef.current?.fit()}>
-          <Expand />
-        </Button>
+        {canFit && (
+          <Button variant="ghost" size="icon" title={shared ? t('fitWindowAll') : t('fitWindow')} onClick={() => ctlRef.current?.fit()}>
+            <Expand />
+          </Button>
+        )}
         <Button variant="ghost" size="icon" title={t('sas')} onClick={() => ctlRef.current?.sendSas()}>
           <Keyboard />
         </Button>
