@@ -8,7 +8,7 @@ import { createPeoplePointers, type PeoplePointers } from './pointers';
 import { attachFiles, createTransferUi, type FileChannel, type TransferUi } from './files';
 import { LocalClipboard } from './clipboard';
 import { CHECK_AFTER_MS, ScreenFit, type Size } from './fit';
-import { attachInput, type Channels } from './input';
+import { attachInput, type Channels, type Input } from './input';
 import { loadPrefs, savePrefs, type Prefs } from './prefs';
 import { LatencyMeter, type LatencySummary } from './latency';
 import { judge, type Quality } from './quality';
@@ -274,6 +274,25 @@ export class RemoteController {
     if (within !== null) this.session?.sendInput({ t: 'clip-get', within });
   }
 
+  /**
+   * The toolbar's clipboard button: put the local clipboard on the remote, for
+   * pasting with the remote's own menus (the browser can't tell us about those).
+   */
+  async sendClipboard() {
+    const session = this.session;
+    if (!session) return;
+    const result = await session.sendClipboard();
+    this.view.video.focus();
+    if (result === 'sent') {
+      this.clipboard.sentLocal();
+      // With someone else in control the agent may refuse it, and says so itself.
+      if (!this.room || this.room.holder === this.room.me) this.transfers.notice(tr('clipSent'), true);
+    } else {
+      const why = { empty: 'clipEmpty', refused: 'clipReadRefused', large: 'clipTooBigThere', failed: 'notConnected' } as const;
+      this.transfers.notice(tr(why[result]));
+    }
+  }
+
   /** Ctrl+Alt+Del on the remote (browsers can't send it as keys). */
   sendSas() {
     this.session?.sendInput({ t: 'sas' });
@@ -528,7 +547,7 @@ class Session {
   private relay: Promise<RelayChoice> | null = null;
   private relayInfo: RelayChoice | null = null;
   private onRelay = false;
-  private detachInput?: () => void;
+  private inputs?: Input;
   private statsTimer?: ReturnType<typeof setInterval>;
   private fitTimer?: ReturnType<typeof setTimeout>;
   private readonly path = new PathReporter((m) => this.send(m));
@@ -582,7 +601,7 @@ class Session {
     clearTimeout(this.fitTimer);
     this.ctl.view.onQuality?.(null);
     if (this.ctl.room) this.ctl.setRoom(null);
-    this.detachInput?.();
+    this.inputs?.detach();
     clearInterval(this.statsTimer);
     this.latency?.stop();
     if (window.tabdoorBench?.owner === this) delete window.tabdoorBench;
@@ -810,7 +829,7 @@ class Session {
     };
     video.onloadedmetadata = () => this.maybeFit(false);
 
-    this.detachInput = attachInput(video, channels, this.ctl.cursor, {
+    this.inputs = attachInput(video, channels, this.ctl.cursor, {
       remoteClipPending: () => this.ctl.clipboard.remoteNewer,
       notice: (text) => void this.ctl.transfers.notice(text),
       pasteFiles: (files) => (this.files ? this.files.pasteFiles(files) : Promise.reject(new Error('not connected'))),
@@ -874,6 +893,10 @@ class Session {
     const png = new Blob(img.parts, { type: 'image/png' });
     img.parts = [];
     return png;
+  }
+
+  sendClipboard() {
+    return this.inputs?.sendClipboard() ?? Promise.resolve('failed' as const);
   }
 
   sendInput(msg: object) {

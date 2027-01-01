@@ -11,6 +11,7 @@ description: The toolbar, keyboard shortcuts, clipboard, files, sound, screen si
 | Fullscreen | Fills the screen. In Chrome and Edge it also sends Esc, Alt+Tab and the Windows key to the remote |
 | Resize | Fits the remote screen to this window, for everyone. Appears when someone else is watching too; otherwise that happens by itself |
 | Ctrl+Alt+Del | On Windows, for the sign-in screen, the lock screen and Task Manager |
+| Clipboard | Sends what you copied here to the remote, so you can paste it with the remote's own menus |
 | Upload | Sends files to the Downloads folder on the remote |
 | Stats | Shows delay, frame rate, bitrate, loss and the route. Also <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> |
 | People | Appears when someone else is watching too |
@@ -27,7 +28,9 @@ Drag the toolbar by its grip to move it out of the way. Double-click the grip to
 
 Text and images copy both ways. Copy on one side and paste on the other with the usual shortcut. Images can be up to 10 MB, text up to 1 MB.
 
-Firefox and Safari only let a page copy right after a click or key press, so now and then a notice with a **Copy** button appears: click it. If you open Tabdoor over plain http, text copies but images need https.
+To paste with the right-click menu on the remote, click the clipboard button in the toolbar first. The browser may ask for permission. Chrome and Edge remember it, and from then on the clipboard is sent each time you come back to the page.
+
+Firefox and Safari only let a page copy right after a click or key press, so now and then a notice with a **Copy** button appears: click it.
 
 ## Files {#files}
 

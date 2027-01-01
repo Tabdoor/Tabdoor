@@ -35,8 +35,8 @@ interface OfferMsg {
 export interface TransferUi {
   row(label: string, size: number, onCancel?: () => void): Row;
   offer(msg: OfferMsg, onDownload: () => void): void;
-  /** Both return a function that removes it. */
-  notice(text: string): () => void;
+  /** Both return a function that removes it. `ok`: good news, not a problem. */
+  notice(text: string, ok?: boolean): () => void;
   action(text: string, button: string, onClick: () => void): () => void;
 }
 
@@ -108,9 +108,10 @@ export function createTransferUi(list: HTMLElement): TransferUi {
     setTimeout(() => el.remove(), 30000);
   }
 
-  function notice(text: string) {
+  function notice(text: string, ok = false) {
     const r = row(text, 0);
-    r.fail('');
+    if (ok) r.done('');
+    else r.fail('');
     return r.close;
   }
 
