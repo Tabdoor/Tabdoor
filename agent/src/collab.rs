@@ -72,6 +72,8 @@ struct Member<C> {
     /// The lowest number nobody else here has (see `c` above).
     color: usize,
     chans: Option<Channels<C>>,
+    /// Its page takes long clipboard text in chunks.
+    takes_chunks: bool,
     /// Where this browser's pointer last was (moves aren't passed on unless it
     /// holds control; on taking it, the pointer is put there first).
     pos: Option<(i32, i32)>,
@@ -145,7 +147,7 @@ impl<C: Chan> Room<C> {
                 who.to_string()
             };
             let color = (0..).find(|c| st.members.iter().all(|m| m.color != *c)).unwrap_or_default();
-            st.members.push(Member { sid: sid.into(), name, color, chans: Some(chans), pos: None, last_busy: None, last_pointer: None });
+            st.members.push(Member { sid: sid.into(), name, color, chans: Some(chans), takes_chunks: false, pos: None, last_busy: None, last_pointer: None });
             if st.holder.is_none() && st.members.len() == 1 {
                 st.holder = Some(sid.into());
                 st.last_input = Instant::now();
@@ -211,6 +213,19 @@ impl<C: Chan> Room<C> {
         let st = self.st.lock().unwrap();
         let h = st.holder.as_deref()?;
         st.members.iter().find(|m| m.sid == h)?.chans.clone()
+    }
+
+    /// This browser's page takes long clipboard text in chunks.
+    pub fn takes_chunks(&self, sid: &str) {
+        if let Some(m) = self.st.lock().unwrap().members.iter_mut().find(|m| m.sid == sid) {
+            m.takes_chunks = true;
+        }
+    }
+
+    /// Whether the holder's does.
+    pub fn holder_takes_chunks(&self) -> bool {
+        let st = self.st.lock().unwrap();
+        st.members.iter().any(|m| m.takes_chunks && st.holder.as_ref() == Some(&m.sid))
     }
 
     /// Send to every browser's input channel (cursor shapes).
@@ -448,6 +463,17 @@ mod tests {
         assert!(b_mouse.take().is_empty());
         assert_eq!(b_in.take(), vec![r#"{"holder":"ann@x","t":"busy"}"#]);
         assert!(room.holds("a"));
+    }
+
+    #[test]
+    fn chunks_go_only_to_a_holder_that_takes_them() {
+        let room = Room::<Fake>::new(mpsc::channel().0);
+        room.join("a", "ann@x", chans().0);
+        room.join("b", "link", chans().0);
+        room.takes_chunks("b");
+        assert!(!room.holder_takes_chunks(), "a holds control, and its page is old");
+        room.takes_chunks("a");
+        assert!(room.holder_takes_chunks());
     }
 
     #[test]

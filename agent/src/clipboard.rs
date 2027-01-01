@@ -27,7 +27,8 @@ use std::time::{Duration, Instant};
 
 use crate::platform::Desktop;
 
-const MAX_CLIP_BYTES: usize = 1 << 20;
+/// Longest text sent either way.
+pub const MAX_CLIP_BYTES: usize = 1 << 20;
 /// Largest image (encoded PNG) sent either way. Bigger ones would hog the
 /// connection for many seconds on a slow link.
 pub const MAX_IMAGE_BYTES: usize = 10 << 20;

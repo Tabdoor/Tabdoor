@@ -114,7 +114,7 @@ For working on the web app, `pnpm dev:web` runs Vite with hot reload and proxies
 `/api` and `/ws` to the service on :8080.
 
 Tests: `TEST_DATABASE_URL=postgresql:///tabdoor_test pnpm --filter @tabdoor/server test`
-(it wipes that database), `pnpm --filter @tabdoor/web test` (type check) and
+(it wipes that database), `pnpm --filter @tabdoor/web test` (type check and unit tests) and
 `cargo test` in `agent/`.
 
 Agent options (`tabdoor-agent run --help`): `--display`, `--encoder auto|software|openh264|x264|va|nvenc`,
@@ -806,8 +806,9 @@ doesn't cut the sound.
   only files the remote clipboard offers can be fetched. Transfers use their own
   data channel, so they don't hold up input. Folders aren't supported yet;
   downloads are assembled in browser memory, so very large ones (GBs) may fail.
-- **Clipboard** syncs text and images both ways. Images travel as
-  PNG in chunks over the data channel (up to 10 MB); the agent reads remote
+- **Clipboard** syncs text and images both ways. Text goes up to 1 MB, in
+  chunks when it doesn't fit one data channel message (64 KB); images travel as
+  PNG in chunks (up to 10 MB); the agent reads remote
   images only when the clipboard owner changes (XFixes), and text wins when a
   copy offers both. Pasting uses the browser's
   `paste` event, so Cmd/Ctrl+V needs no permission prompt; on a Mac, Command is
