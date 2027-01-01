@@ -10,7 +10,7 @@ use gst::prelude::*;
 use gst_webrtc::{WebRTCDataChannel, WebRTCPeerConnectionState, WebRTCRTPTransceiverDirection, WebRTCSDPType, WebRTCSessionDescription};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::mpsc::UnboundedSender;
@@ -287,6 +287,11 @@ impl Stream {
         Ok(Self { pipeline, encoder_name, audio: audio.is_some(), peers, wake })
     }
 
+    /// Whether the picture has this size. True if it can't tell.
+    fn captures(&self, size: (u32, u32)) -> bool {
+        captured_size(&self.pipeline).is_none_or(|s| s == size)
+    }
+
     /// Restart capture in place (the screen was resized).
     pub fn restart_capture(&self, desktop: &dyn Desktop) -> Result<()> {
         desktop.restart_capture(&self.pipeline)
@@ -298,6 +303,13 @@ impl Drop for Stream {
         stop(&self.pipeline);
         tracing::info!("stream stopped");
     }
+}
+
+/// The size of the frames coming from the capture element.
+fn captured_size(pipeline: &gst::Pipeline) -> Option<(u32, u32)> {
+    let caps = pipeline.by_name("src")?.static_pad("src")?.current_caps()?;
+    let s = caps.structure(0)?;
+    Some((s.get::<i32>("width").ok()?.try_into().ok()?, s.get::<i32>("height").ok()?.try_into().ok()?))
 }
 
 /// Stop a stream's pipeline, and the thread reading its bus.
@@ -1153,7 +1165,7 @@ const MAX_BUFFERED: u64 = 1 << 20;
 /// Send a PNG to the browser as `{"t":"clipimg","id","n","of","d"}` chunks.
 pub fn send_image(dc: &WebRTCDataChannel, png: &[u8]) {
     use base64::Engine;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::Ordering;
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let total = png.len().div_ceil(IMAGE_CHUNK);
@@ -1266,6 +1278,9 @@ fn wire_data_channel(
     // Serializes resizes: a burst of window-resize events must not run
     // screen changes and capture restarts concurrently.
     let resizing = Arc::new(Mutex::new(()));
+    // Counts resize requests: one that waited while a newer came is skipped
+    // (waiting threads don't get the lock in order).
+    let newest_resize = Arc::new(AtomicU64::new(0));
     let pinger = pinger.clone();
     let links = links.clone();
     let desktop = opts.desktop.clone();
@@ -1363,8 +1378,13 @@ fn wire_data_channel(
                 }
                 let (desktop, ctl, sid) = (desktop.clone(), links.ctl.clone(), sid.clone());
                 let (stream, resizing) = (stream.clone(), resizing.clone());
+                let newest = newest_resize.clone();
+                let request = newest.fetch_add(1, Relaxed) + 1;
                 std::thread::spawn(move || {
                     let _one_at_a_time = resizing.lock().unwrap();
+                    if newest.load(Relaxed) != request {
+                        return;
+                    }
                     let before = desktop.screen_size().ok();
                     let layout = desktop.layout_changes();
                     let (w, h) = display::normalize(w as u32, h as u32);
@@ -1379,7 +1399,9 @@ fn wire_data_channel(
                         RESIZING.store(false, Relaxed);
                     }
                     match result {
-                        Ok(_) if same => {}
+                        // Already that size, and the picture shows it. (Where a
+                        // resize restarts the agent, a new one captures it.)
+                        Ok(size) if same && (restarts || stream.upgrade().is_none_or(|s| s.captures(size))) => {}
                         Ok(_) if restarts => {
                             let _ = ctl.send(Ctl::RestartAfterResize { sid });
                         }
@@ -1856,7 +1878,20 @@ mod relay_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{pct, ClockSync, LostForGood, Pinger};
+    use super::{captured_size, pct, ClockSync, LostForGood, Pinger};
+
+    #[test]
+    fn captured_size_follows_the_source() {
+        use gst::prelude::*;
+        gst::init().unwrap();
+        let p = gst::parse::launch("videotestsrc name=src ! capsfilter name=c caps=video/x-raw,width=640,height=480 ! fakesink").unwrap();
+        let p = p.downcast::<gst::Pipeline>().unwrap();
+        assert_eq!(captured_size(&p), None, "not running yet");
+        p.set_state(gst::State::Paused).unwrap();
+        p.state(gst::ClockTime::from_seconds(10)).0.unwrap();
+        assert_eq!(captured_size(&p), Some((640, 480)));
+        p.set_state(gst::State::Null).unwrap();
+    }
 
     #[test]
     fn keyframe_for_packets_too_old_to_resend() {
