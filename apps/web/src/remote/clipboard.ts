@@ -4,8 +4,6 @@
 // have focus; Firefox and Safari also need a click or key press just before.
 // A copy arrives over the network, so the write can be refused. It is then
 // tried again on the next key or click, and a notice offers a Copy button.
-// Over plain http (a LAN address) there is no clipboard API at all: text goes
-// through the old copy command, which also wants a click or key.
 
 import { tr } from './text';
 import type { TransferUi } from './files';
@@ -74,6 +72,12 @@ export class LocalClipboard {
     this.ui.notice(tr('clipTooBigHere'));
   }
 
+  /** The user sent the local clipboard to the remote: that is the newest now. */
+  sentLocal() {
+    this.reset();
+    this.pending = null;
+  }
+
   private reset() {
     clearTimeout(this.noticeTimer);
     this.closeNotice?.();
@@ -95,10 +99,6 @@ export class LocalClipboard {
   }
 
   private offer(item: ClipItem) {
-    if (item.png && !canWriteImages()) {
-      this.closeNotice = this.ui.notice(tr('clipImageHttps'));
-      return;
-    }
     this.closeNotice = this.ui.action(tr('clipWaiting'), tr('copy'), () => {
       void writeClipboard(item).then((ok) => {
         if (!ok) this.ui.notice(tr('clipRefused'));
@@ -130,36 +130,16 @@ export class LocalClipboard {
   };
 }
 
-const canWriteImages = () => !!navigator.clipboard?.write && typeof ClipboardItem !== 'undefined';
-
 /** Whether the browser took it. Call from a click or key handler where possible. */
 async function writeClipboard(item: ClipItem): Promise<boolean> {
   try {
     if (item.png) {
-      if (!canWriteImages()) return false;
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': item.png })]);
-      return true;
+    } else {
+      await navigator.clipboard.writeText(item.text ?? '');
     }
-    if (!navigator.clipboard) return copyCommand(item.text ?? '');
-    await navigator.clipboard.writeText(item.text ?? '');
     return true;
   } catch {
     return false;
   }
-}
-
-/** Copy text without the clipboard API: select it in a field and copy that. */
-function copyCommand(text: string): boolean {
-  const before = document.activeElement as HTMLElement | null;
-  const field = document.createElement('textarea');
-  field.value = text;
-  field.readOnly = true; // no on-screen keyboard
-  field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
-  document.body.append(field);
-  field.focus({ preventScroll: true });
-  field.select();
-  const ok = document.execCommand('copy');
-  field.remove();
-  before?.focus({ preventScroll: true });
-  return ok;
 }

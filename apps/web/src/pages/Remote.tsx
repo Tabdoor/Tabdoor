@@ -1,4 +1,4 @@
-import { BarChart3, ChevronLeft, Ellipsis, Expand, GripVertical, Hand, Keyboard, Maximize, MousePointerClick, Power, Upload, Users } from 'lucide-react';
+import { BarChart3, ChevronLeft, ClipboardPaste, Ellipsis, Expand, GripVertical, Hand, Keyboard, Maximize, MousePointerClick, Power, Upload, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { parseConnectLocation } from '@tabdoor/protocol';
@@ -496,6 +496,9 @@ export function RemoteScreen({ deviceId, shareToken = null }: { deviceId: string
                 <DropdownMenuItem onSelect={() => ctlRef.current?.fit()}>
                   <Expand /> {shared ? t('fitScreenAll') : t('fitScreen')}
                 </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void ctlRef.current?.sendClipboard()}>
+                  <ClipboardPaste /> {t('clipSend')}
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => fileRef.current?.click()}>
                   <Upload /> {t('upload')}
                 </DropdownMenuItem>
@@ -520,6 +523,9 @@ export function RemoteScreen({ deviceId, shareToken = null }: { deviceId: string
         </Button>
         <Button variant="ghost" size="icon" title={t('sas')} onClick={() => ctlRef.current?.sendSas()}>
           <Keyboard />
+        </Button>
+        <Button variant="ghost" size="icon" title={t('clipSendTo')} aria-label={t('clipSend')} onClick={() => void ctlRef.current?.sendClipboard()}>
+          <ClipboardPaste />
         </Button>
         <Button variant="ghost" size="icon" title={t('uploadTo')} onClick={() => fileRef.current?.click()}>
           <Upload />
