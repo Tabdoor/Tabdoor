@@ -3,14 +3,17 @@
 // is worthless); everything else on the reliable "input" channel.
 
 import type { RemoteCursor } from './cursor';
+import { tr } from './text';
 
 export type Channels = Record<string, RTCDataChannel | undefined>;
 
 interface Options {
-  /** Remote clipboard text not yet written locally (don't overwrite it). */
+  /** The remote clipboard is newer than the local one (don't overwrite it). */
   remoteClipPending?: () => boolean;
   /** Upload files and put them on the remote clipboard. */
   pasteFiles?: ((files: File[]) => Promise<void>) | null;
+  /** Tell the user something. */
+  notice?: (text: string) => void;
 }
 
 /** Start sending input; returns a function that stops it. */
@@ -160,21 +163,26 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
   const remoteCode = (code: string) => (macKeys && MAC_MAP[code]) || code;
   const sendKey = (t: 'kd' | 'ku', code: string) => send('input', { t, code: remoteCode(code) });
   // The local paste shortcut (Cmd+V on a Mac, Ctrl+V elsewhere; with or
-  // without Shift, for terminals).
-  const isPaste = (e: KeyboardEvent) => e.code === 'KeyV' && !e.altKey && (macKeys ? e.metaKey : e.ctrlKey);
+  // without Shift, for terminals), or Shift+Insert, which Macs don't have.
+  const isPaste = (e: KeyboardEvent) => {
+    if (e.altKey) return false;
+    if (e.code === 'KeyV') return macKeys ? e.metaKey : e.ctrlKey;
+    return e.code === 'Insert' && !macKeys && e.shiftKey && !e.ctrlKey && !e.metaKey;
+  };
 
-  // Paste: the V keydown is held back and the browser's default action is
+  // Paste: the V (or Insert) keydown is held back and the browser's default action is
   // left alone, so it fires a `paste` event carrying the local clipboard (no
   // permission prompt). onPaste sends that text to the remote clipboard and
   // then the V, in order on the same channel; the agent applies the text
   // before it injects the key. If no paste event comes (e.g. the clipboard
   // holds an image), V goes anyway and the remote pastes its own clipboard.
   let pasteTimer: ReturnType<typeof setTimeout> | null = null;
+  let pasteKey = 'KeyV'; // the key held back
   const releasePaste = () => {
     if (pasteTimer === null) return;
     clearTimeout(pasteTimer);
     pasteTimer = null;
-    sendKey('kd', 'KeyV');
+    sendKey('kd', pasteKey);
   };
 
   let pasteBusy = false; // uploading a pasted image or files; V waits for it
@@ -186,6 +194,7 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
     if (isPaste(e) && !e.repeat) {
       down.add(e.code);
       if (pasteTimer !== null) clearTimeout(pasteTimer);
+      if (!pasteBusy) pasteKey = e.code;
       pasteTimer = setTimeout(releasePaste, 150);
       return; // no preventDefault: let the paste event happen
     }
@@ -206,7 +215,7 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
     sendKey('kd', e.code);
   };
   const keyUp = (code: string) => {
-    if (code === 'KeyV') {
+    if (code === pasteKey) {
       if (pasteBusy) {
         // Still uploading a pasted image: release V after it's pressed.
         heldKeyUp = true;
@@ -240,17 +249,32 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
   };
 
   // Copied files (e.g. in Finder) win; then text over an image when the
-  // clipboard has both (as on the agent).
+  // clipboard has both (as on the agent). If the remote has a newer copy that
+  // isn't here yet, the remote pastes that.
+  const MAX_TEXT_BYTES = 1 << 20; // as on the agent
+  const tooLarge = () => {
+    // Don't press the key: the remote would paste something older.
+    if (pasteTimer !== null) clearTimeout(pasteTimer);
+    pasteTimer = null;
+    opts.notice?.(tr('clipTooBigThere'));
+  };
   const onPaste = async (e: ClipboardEvent) => {
     e.preventDefault();
+    if (remoteClipPending()) return releasePaste();
     const files = copiedFiles(e.clipboardData);
     const text = files.length ? '' : (e.clipboardData?.getData('text/plain') ?? '');
     const image = files.length || text ? null : [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
     if (!image && !(files.length && pasteFiles)) {
-      if (text) send('input', { t: 'clip', text });
+      if (new Blob([text]).size > MAX_TEXT_BYTES) return tooLarge();
+      try {
+        if (text) send('input', { t: 'clip', text });
+      } catch {
+        return tooLarge(); // over the connection's own message limit
+      }
       releasePaste();
       return;
     }
+    if (image?.type === 'image/png' && image.size > MAX_IMAGE_BYTES) return tooLarge();
     const keyPending = pasteTimer !== null;
     if (pasteTimer !== null) clearTimeout(pasteTimer);
     pasteTimer = null;
@@ -262,8 +286,8 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
     }
     pasteBusy = false;
     if (keyPending) {
-      sendKey('kd', 'KeyV');
-      if (heldKeyUp) sendKey('ku', 'KeyV');
+      sendKey('kd', pasteKey);
+      if (heldKeyUp) sendKey('ku', pasteKey);
     }
     heldKeyUp = false;
   };

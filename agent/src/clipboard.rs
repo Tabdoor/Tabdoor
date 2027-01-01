@@ -12,6 +12,9 @@
 //!
 //! Browser -> remote: set the selection; arboard keeps serving it in the
 //! background for as long as the `Clipboard` lives.
+//!
+//! The last thing copied on the remote is kept, so a browser that takes control
+//! or reconnects just after can still get it (`ClipCmd::Resend`).
 
 use anyhow::{bail, Result};
 use std::borrow::Cow;
@@ -20,7 +23,7 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::platform::Desktop;
 
@@ -30,6 +33,10 @@ const MAX_CLIP_BYTES: usize = 1 << 20;
 pub const MAX_IMAGE_BYTES: usize = 10 << 20;
 /// Largest image accepted, in pixels (8K x 8K).
 const MAX_IMAGE_PIXELS: usize = 8192 * 8192;
+/// A change event this soon after we wrote or sent the same content is about
+/// that, not someone copying it again. Covers the slowest watcher (polls every
+/// 250 ms) and programs that take the clipboard several times for one copy.
+const ECHO: Duration = Duration::from_secs(1);
 
 /// RGBA pixels, row-major, 4 bytes per pixel.
 pub struct Image {
@@ -49,15 +56,20 @@ pub enum ClipCmd {
     SetFiles(Vec<PathBuf>, Option<Sender<()>>),
     /// The CLIPBOARD owner changed (someone copied).
     Changed,
+    /// Send the last remote copy again if it was made within this long.
+    Resend(Duration),
 }
 
 /// New remote clipboard content.
+#[derive(Clone, Debug, PartialEq)]
 pub enum ClipData {
     Text(String),
     /// PNG-encoded image.
-    Png(Vec<u8>),
+    Png(Arc<Vec<u8>>),
     /// Files copied on the remote.
     Files(Vec<PathBuf>),
+    /// Something too large to send was copied.
+    TooLarge,
 }
 
 /// `on_change` is called with new remote clipboard content.
@@ -86,61 +98,211 @@ pub fn spawn(desktop: Arc<dyn Desktop>, on_change: impl Fn(ClipData) + Send + 's
 }
 
 fn run(rx: Receiver<ClipCmd>, desktop: &dyn Desktop, on_change: impl Fn(ClipData)) {
-    let mut cb = match arboard::Clipboard::new() {
+    let cb = match arboard::Clipboard::new() {
         Ok(cb) => cb,
         Err(e) => {
             tracing::warn!("clipboard unavailable: {e}");
             return;
         }
     };
-    // What the clipboard last held, so we don't echo our own writes back and
-    // don't resend unchanged content. None = "not text" / "not an image".
-    let mut last_text: Option<String> = cb.get_text().ok();
-    let mut last_image: Option<u64> = None;
-    let mut last_files: Option<u64> = None;
+    let mut sync = Sync::new(cb, |paths: &[PathBuf]| desktop.set_clipboard_files(paths), on_change);
     loop {
         match rx.recv_timeout(Duration::from_millis(500)) {
-            Ok(ClipCmd::Set(text, done)) => {
-                if text.len() <= MAX_CLIP_BYTES && last_text.as_deref() != Some(text.as_str()) {
-                    if let Err(e) = cb.set_text(text.clone()) {
-                        tracing::warn!("set clipboard: {e}");
-                    }
-                    last_text = Some(text);
-                    last_image = None;
+            Ok(cmd) => sync.handle(cmd),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                sync.check_text(false);
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+/// The system clipboard (a trait so tests need no desktop).
+trait Board {
+    fn text(&mut self) -> Option<String>;
+    fn set_text(&mut self, text: &str) -> Result<()>;
+    fn image(&mut self) -> Option<Image>;
+    fn set_image(&mut self, img: Image) -> Result<()>;
+    fn files(&mut self) -> Option<Vec<PathBuf>>;
+}
+
+impl Board for arboard::Clipboard {
+    fn text(&mut self) -> Option<String> {
+        self.get_text().ok()
+    }
+    fn set_text(&mut self, text: &str) -> Result<()> {
+        Ok(arboard::Clipboard::set_text(self, text)?)
+    }
+    fn image(&mut self) -> Option<Image> {
+        let img = self.get_image().ok()?;
+        Some(Image { width: img.width, height: img.height, rgba: img.bytes.into_owned() })
+    }
+    fn set_image(&mut self, img: Image) -> Result<()> {
+        let data = arboard::ImageData { width: img.width, height: img.height, bytes: Cow::Owned(img.rgba) };
+        Ok(arboard::Clipboard::set_image(self, data)?)
+    }
+    fn files(&mut self) -> Option<Vec<PathBuf>> {
+        self.get().file_list().ok()
+    }
+}
+
+struct Sync<B, S, F> {
+    cb: B,
+    set_files: S,
+    on_change: F,
+    /// What the clipboard last held and when we wrote or sent it, so we don't
+    /// echo our own writes back and polling doesn't resend unchanged content.
+    /// It may hold something else by now: when the program that copied exits,
+    /// its content usually goes with it. None = "not text" / "not an image".
+    last_text: Option<String>,
+    text_at: Option<Instant>,
+    last_image: Option<u64>,
+    image_at: Option<Instant>,
+    last_files: Option<u64>,
+    /// The last remote copy, unless something newer came from a browser.
+    latest: Option<(ClipData, Instant)>,
+}
+
+fn recent(at: Option<Instant>) -> bool {
+    at.is_some_and(|t| t.elapsed() < ECHO)
+}
+
+impl<B: Board, S: Fn(&[PathBuf]) -> Result<()>, F: Fn(ClipData)> Sync<B, S, F> {
+    fn new(mut cb: B, set_files: S, on_change: F) -> Self {
+        let last_text = cb.text();
+        Self { cb, set_files, on_change, last_text, text_at: None, last_image: None, image_at: None, last_files: None, latest: None }
+    }
+
+    fn handle(&mut self, cmd: ClipCmd) {
+        match cmd {
+            ClipCmd::Set(text, done) => {
+                if text.len() <= MAX_CLIP_BYTES {
+                    self.put_text(text);
                 }
                 signal(done);
             }
-            Ok(ClipCmd::SetImage(img, done)) => {
-                let hash = hash_rgba(&img.rgba);
-                if last_image != Some(hash) {
-                    let data = arboard::ImageData { width: img.width, height: img.height, bytes: Cow::Owned(img.rgba) };
-                    if let Err(e) = cb.set_image(data) {
-                        tracing::warn!("set clipboard image: {e}");
-                    }
-                    last_image = Some(hash);
-                    last_text = None;
-                }
+            ClipCmd::SetImage(img, done) => {
+                self.put_image(img);
                 signal(done);
             }
-            Ok(ClipCmd::SetFiles(paths, done)) => {
-                if let Err(e) = desktop.set_clipboard_files(&paths) {
+            ClipCmd::SetFiles(paths, done) => {
+                if let Err(e) = (self.set_files)(&paths) {
                     tracing::warn!("set clipboard files: {e:#}");
                 }
                 // Don't offer the browser's own files back to it.
-                last_files = Some(hash_paths(&paths));
-                last_text = None;
+                self.last_files = Some(hash_paths(&paths));
+                self.last_text = None;
+                self.latest = None;
                 signal(done);
             }
-            Ok(ClipCmd::Changed) => {
-                check_files(&mut cb, &mut last_files, &on_change);
-                if !check_text(&mut cb, &mut last_text, &on_change) {
-                    check_image(&mut cb, &mut last_image, &mut last_text, &on_change);
+            ClipCmd::Changed => {
+                self.check_files();
+                if !self.check_text(true) && !self.check_image() {
+                    self.latest = None; // something we can't send
                 }
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                check_text(&mut cb, &mut last_text, &on_change);
+            ClipCmd::Resend(within) => {
+                if let Some((data, _)) = self.latest.as_ref().filter(|(_, at)| at.elapsed() <= within) {
+                    (self.on_change)(data.clone());
+                }
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+        }
+    }
+
+    /// Text from the browser. Left alone if the clipboard really holds it
+    /// already (it may have formatting too, which writing plain text loses).
+    fn put_text(&mut self, text: String) {
+        if self.last_text.as_deref() == Some(text.as_str()) && self.cb.text().as_deref() == Some(text.as_str()) {
+            return;
+        }
+        if let Err(e) = self.cb.set_text(&text) {
+            tracing::warn!("set clipboard: {e:#}");
+            return;
+        }
+        self.last_text = Some(text);
+        self.text_at = Some(Instant::now());
+        self.last_image = None;
+        self.latest = None;
+    }
+
+    /// An image from the browser; see `put_text`.
+    fn put_image(&mut self, img: Image) {
+        let hash = hash_rgba(&img.rgba);
+        if self.last_image == Some(hash) && self.cb.image().is_some_and(|now| hash_rgba(&now.rgba) == hash) {
+            return;
+        }
+        if let Err(e) = self.cb.set_image(img) {
+            tracing::warn!("set clipboard image: {e:#}");
+            return;
+        }
+        self.last_image = Some(hash);
+        self.image_at = Some(Instant::now());
+        self.last_text = None;
+        self.latest = None;
+    }
+
+    fn send(&mut self, data: ClipData) {
+        self.latest = Some((data.clone(), Instant::now()));
+        (self.on_change)(data);
+    }
+
+    /// Push new text; returns whether the clipboard currently holds text.
+    /// `copied`: something was just copied, so the same text again counts too
+    /// (the local clipboard may have moved on since).
+    fn check_text(&mut self, copied: bool) -> bool {
+        let text = match self.cb.text() {
+            Some(text) if !text.is_empty() => text,
+            _ => return false,
+        };
+        let same = self.last_text.as_deref() == Some(text.as_str());
+        if !same || (copied && !recent(self.text_at)) {
+            self.last_text = Some(text.clone());
+            self.text_at = Some(Instant::now());
+            if text.len() <= MAX_CLIP_BYTES {
+                self.send(ClipData::Text(text));
+            } else {
+                tracing::info!("clipboard text too large to send ({} KB)", text.len() / 1024);
+                self.send(ClipData::TooLarge);
+            }
+        }
+        true
+    }
+
+    /// Push a newly copied image; returns whether the clipboard holds one.
+    fn check_image(&mut self) -> bool {
+        let echo = recent(self.image_at); // before reading it, which can take a while
+        let Some(img) = self.cb.image() else { return false };
+        let hash = hash_rgba(&img.rgba);
+        if self.last_image == Some(hash) && echo {
+            return true;
+        }
+        self.last_image = Some(hash);
+        self.last_text = None; // so copying the earlier text again is sent again
+        match encode_png(img.width, img.height, &img.rgba) {
+            Ok(png) if png.len() <= MAX_IMAGE_BYTES => self.send(ClipData::Png(Arc::new(png))),
+            Ok(png) => {
+                tracing::info!("clipboard image too large to send ({} KB)", png.len() / 1024);
+                self.send(ClipData::TooLarge);
+            }
+            Err(e) => tracing::warn!("encode clipboard image: {e:#}"),
+        }
+        self.image_at = Some(Instant::now());
+        true
+    }
+
+    /// Offer newly copied files. File managers also put the paths on the
+    /// clipboard as text, which still syncs as text.
+    fn check_files(&mut self) {
+        match self.cb.files() {
+            Some(paths) if !paths.is_empty() => {
+                let hash = hash_paths(&paths);
+                if self.last_files != Some(hash) {
+                    self.last_files = Some(hash);
+                    (self.on_change)(ClipData::Files(paths));
+                }
+            }
+            // Copying something else makes copying the same files again count.
+            _ => self.last_files = None,
         }
     }
 }
@@ -148,56 +310,6 @@ fn run(rx: Receiver<ClipCmd>, desktop: &dyn Desktop, on_change: impl Fn(ClipData
 fn signal(done: Option<Sender<()>>) {
     if let Some(done) = done {
         let _ = done.send(());
-    }
-}
-
-/// Push new text; returns whether the clipboard currently holds text.
-fn check_text(cb: &mut arboard::Clipboard, last: &mut Option<String>, on_change: &impl Fn(ClipData)) -> bool {
-    match cb.get_text() {
-        Ok(text) if !text.is_empty() => {
-            if last.as_deref() != Some(text.as_str()) && text.len() <= MAX_CLIP_BYTES {
-                *last = Some(text.clone());
-                on_change(ClipData::Text(text));
-            }
-            true
-        }
-        _ => false,
-    }
-}
-
-fn check_image(
-    cb: &mut arboard::Clipboard,
-    last: &mut Option<u64>,
-    last_text: &mut Option<String>,
-    on_change: &impl Fn(ClipData),
-) {
-    let Ok(img) = cb.get_image() else { return };
-    let hash = hash_rgba(&img.bytes);
-    if *last == Some(hash) {
-        return;
-    }
-    *last = Some(hash);
-    *last_text = None; // so copying the earlier text again is sent again
-    match encode_png(img.width, img.height, &img.bytes) {
-        Ok(png) if png.len() <= MAX_IMAGE_BYTES => on_change(ClipData::Png(png)),
-        Ok(png) => tracing::info!("clipboard image too large to send ({} KB)", png.len() / 1024),
-        Err(e) => tracing::warn!("encode clipboard image: {e:#}"),
-    }
-}
-
-/// Offer newly copied files. File managers also put the paths on the
-/// clipboard as text, which still syncs as text.
-fn check_files(cb: &mut arboard::Clipboard, last: &mut Option<u64>, on_change: &impl Fn(ClipData)) {
-    match cb.get().file_list() {
-        Ok(paths) if !paths.is_empty() => {
-            let hash = hash_paths(&paths);
-            if *last != Some(hash) {
-                *last = Some(hash);
-                on_change(ClipData::Files(paths));
-            }
-        }
-        // Copying something else makes copying the same files again count.
-        _ => *last = None,
     }
 }
 
@@ -248,6 +360,8 @@ pub fn decode_png(bytes: &[u8]) -> Result<Image> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     #[test]
     fn png_roundtrip() {
@@ -257,6 +371,131 @@ mod tests {
         let img = decode_png(&png).unwrap();
         assert_eq!((img.width, img.height), (w, h));
         assert_eq!(img.rgba, rgba);
+    }
+
+    #[derive(Clone, Default)]
+    struct Fake(Rc<RefCell<Held>>);
+    #[derive(Default)]
+    struct Held {
+        text: Option<String>,
+        image: Option<Vec<u8>>, // one row of pixels
+        writes: usize,
+    }
+    impl Fake {
+        /// A program on the remote copies text (None: it exits, and its copy goes).
+        fn hold(&self, text: Option<&str>) {
+            let mut h = self.0.borrow_mut();
+            (h.text, h.image) = (text.map(str::to_string), None);
+        }
+        fn text(&self) -> Option<String> {
+            self.0.borrow().text.clone()
+        }
+    }
+    impl Board for Fake {
+        fn text(&mut self) -> Option<String> {
+            Fake::text(self)
+        }
+        fn set_text(&mut self, text: &str) -> Result<()> {
+            self.hold(Some(text));
+            self.0.borrow_mut().writes += 1;
+            Ok(())
+        }
+        fn image(&mut self) -> Option<Image> {
+            self.0.borrow().image.clone().map(|rgba| Image { width: rgba.len() / 4, height: 1, rgba })
+        }
+        fn set_image(&mut self, img: Image) -> Result<()> {
+            let mut h = self.0.borrow_mut();
+            (h.text, h.image) = (None, Some(img.rgba));
+            h.writes += 1;
+            Ok(())
+        }
+        fn files(&mut self) -> Option<Vec<PathBuf>> {
+            None
+        }
+    }
+
+    type Sent = Rc<RefCell<Vec<ClipData>>>;
+    fn sync() -> (Sync<Fake, impl Fn(&[PathBuf]) -> Result<()>, impl Fn(ClipData)>, Fake, Sent) {
+        let (board, sent) = (Fake::default(), Sent::default());
+        let out = sent.clone();
+        (Sync::new(board.clone(), |_: &[PathBuf]| Ok(()), move |d| out.borrow_mut().push(d)), board, sent)
+    }
+    fn text(s: &str) -> ClipData {
+        ClipData::Text(s.into())
+    }
+    /// Long enough ago that a change event isn't an echo.
+    fn earlier() -> Option<Instant> {
+        Instant::now().checked_sub(ECHO * 2)
+    }
+
+    #[test]
+    fn pastes_again_what_the_remote_lost() {
+        let (mut s, board, _) = sync();
+        board.hold(Some("X"));
+        s.handle(ClipCmd::Changed);
+        s.handle(ClipCmd::Set("X".into(), None));
+        assert_eq!(board.0.borrow().writes, 0, "already there, maybe with formatting");
+        board.hold(None); // the program that copied it exits
+        s.handle(ClipCmd::Set("X".into(), None));
+        assert_eq!(board.text().as_deref(), Some("X"));
+
+        let px = || Image { width: 1, height: 1, rgba: vec![1, 2, 3, 255] };
+        s.handle(ClipCmd::SetImage(px(), None));
+        board.hold(None);
+        s.handle(ClipCmd::SetImage(px(), None));
+        assert!(board.0.borrow().image.is_some());
+    }
+
+    #[test]
+    fn same_text_copied_again_is_sent_again() {
+        let (mut s, board, sent) = sync();
+        board.hold(Some("X"));
+        s.handle(ClipCmd::Changed);
+        s.handle(ClipCmd::Changed); // the same copy, reported twice
+        s.check_text(false);
+        assert_eq!(sent.take(), vec![text("X")]);
+        s.text_at = earlier();
+        s.check_text(false); // polling isn't a copy
+        assert!(sent.take().is_empty());
+        s.handle(ClipCmd::Changed);
+        assert_eq!(sent.take(), vec![text("X")]);
+    }
+
+    #[test]
+    fn own_writes_are_not_echoed() {
+        let (mut s, _, sent) = sync();
+        s.handle(ClipCmd::Set("Y".into(), None));
+        s.handle(ClipCmd::Changed);
+        s.handle(ClipCmd::SetImage(Image { width: 1, height: 1, rgba: vec![9; 4] }, None));
+        s.handle(ClipCmd::Changed);
+        assert!(sent.take().is_empty());
+    }
+
+    #[test]
+    fn resends_only_a_recent_remote_copy() {
+        let (mut s, board, sent) = sync();
+        let minute = Duration::from_secs(60);
+        s.handle(ClipCmd::Resend(minute));
+        assert!(sent.take().is_empty());
+        board.hold(Some("X"));
+        s.handle(ClipCmd::Changed);
+        s.handle(ClipCmd::Resend(minute));
+        assert_eq!(sent.take(), vec![text("X"), text("X")]);
+        s.handle(ClipCmd::Resend(Duration::ZERO));
+        assert!(sent.take().is_empty());
+        // A browser's paste is newer than the remote copy.
+        s.handle(ClipCmd::Set("Y".into(), None));
+        s.handle(ClipCmd::Resend(minute));
+        assert!(sent.take().is_empty());
+    }
+
+    #[test]
+    fn too_large_text_is_reported_once() {
+        let (mut s, board, sent) = sync();
+        board.hold(Some(&"x".repeat(MAX_CLIP_BYTES + 1)));
+        s.handle(ClipCmd::Changed);
+        s.check_text(false);
+        assert_eq!(sent.take(), vec![ClipData::TooLarge]);
     }
 
     #[test]

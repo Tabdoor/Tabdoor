@@ -27,6 +27,8 @@ Drag the toolbar by its grip to move it out of the way. Double-click the grip to
 
 Text and images copy both ways. Copy on one side and paste on the other with the usual shortcut. Images can be up to 10 MB, text up to 1 MB.
 
+Firefox and Safari only let a page copy right after a click or key press, so now and then a notice with a **Copy** button appears: click it. If you open Tabdoor over plain http, text copies but images need https.
+
 ## Files {#files}
 
 - **Upload:** drop files anywhere on the page, or use the Upload button. They land in the Downloads folder, up to 4 GB each.
