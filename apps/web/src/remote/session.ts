@@ -6,6 +6,7 @@ import { importDeviceKey, mac, randomNonce, verifyMac } from '@tabdoor/protocol'
 import { createRemoteCursor, type RemoteCursor } from './cursor';
 import { createPeoplePointers, type PeoplePointers } from './pointers';
 import { attachFiles, createTransferUi, type FileChannel, type TransferUi } from './files';
+import { Assembly, decodeText } from './chunks';
 import { LocalClipboard } from './clipboard';
 import { CHECK_AFTER_MS, ScreenFit, type Size } from './fit';
 import { attachInput, type Channels, type Input } from './input';
@@ -288,7 +289,7 @@ export class RemoteController {
       // With someone else in control the agent may refuse it, and says so itself.
       if (!this.room || this.room.holder === this.room.me) this.transfers.notice(tr('clipSent'), true);
     } else {
-      const why = { empty: 'clipEmpty', refused: 'clipReadRefused', large: 'clipTooBigThere', failed: 'notConnected' } as const;
+      const why = { empty: 'clipEmpty', refused: 'clipReadRefused', large: 'clipTooBigThere', old: 'clipAgentOld', failed: 'notConnected' } as const;
       this.transfers.notice(tr(why[result]));
     }
   }
@@ -533,7 +534,7 @@ class Session {
   closed = false;
   files: FileChannel | null = null;
   /** What the agent said it understands beyond keys and clicks. */
-  caps = { text: false, audio: false, view: false, encoder: '' };
+  caps = { text: false, audio: false, view: false, cliptext: false, encoder: '' };
   private lossWindow: number[] = [];
   private ws!: WebSocket;
   private pc: RTCPeerConnection | null = null;
@@ -559,7 +560,8 @@ class Session {
   /** The last second's figures, for bench scripts (`window.tabdoorBench`). */
   private bench: Omit<BenchSnapshot, 'latency'> | null = null;
   private benchBytes: { bytes: number; at: number } | null = null;
-  private incomingImage = { id: null as number | null, parts: [] as Uint8Array<ArrayBuffer>[] };
+  private incomingImage = new Assembly();
+  private incomingText = new Assembly();
 
   constructor(
     private readonly ctl: RemoteController,
@@ -831,6 +833,7 @@ class Session {
 
     this.inputs = attachInput(video, channels, this.ctl.cursor, {
       remoteClipPending: () => this.ctl.clipboard.remoteNewer,
+      textChunks: () => this.caps.cliptext,
       notice: (text) => void this.ctl.transfers.notice(text),
       pasteFiles: (files) => (this.files ? this.files.pasteFiles(files) : Promise.reject(new Error('not connected'))),
     });
@@ -844,13 +847,18 @@ class Session {
   }
 
   private onAgentMessage(msg: any) {
+    // Something was copied there, or someone else may have pasted.
+    if (/^(clip|room)/.test(msg.t)) this.inputs?.forgetSent();
     if (msg.t === 'caps') {
       this.caps = {
         text: msg.text === true,
         audio: msg.audio === true,
         view: msg.view === true,
+        cliptext: msg.cliptext === true,
         encoder: typeof msg.encoder === 'string' ? msg.encoder : '',
       };
+      // Older agents would take this for input.
+      if (this.caps.cliptext) this.sendInput({ t: 'caps', cliptext: true });
       this.features();
       this.applySound();
       this.applyView();
@@ -872,27 +880,15 @@ class Session {
       this.rate = msg;
     } else if (msg.t === 'clip' && typeof msg.text === 'string') {
       this.ctl.clipboard.receive({ text: msg.text });
+    } else if (msg.t === 'cliptext') {
+      const parts = this.incomingText.add(msg);
+      if (parts) this.ctl.clipboard.receive({ text: decodeText(parts) });
     } else if (msg.t === 'clip-big') {
       this.ctl.clipboard.tooBig();
     } else if (msg.t === 'clipimg') {
-      const png = this.addImageChunk(msg);
-      if (png) this.ctl.clipboard.receive({ png });
+      const parts = this.incomingImage.add(msg);
+      if (parts) this.ctl.clipboard.receive({ png: new Blob(parts, { type: 'image/png' }) });
     }
-  }
-
-  /** Reassembles a clipboard image the agent sends in chunks; a PNG after the last. */
-  private addImageChunk(msg: { id: number; n: number; of: number; d: string }): Blob | null {
-    const img = this.incomingImage;
-    if (msg.n === 0) {
-      img.id = msg.id;
-      img.parts = [];
-    }
-    if (msg.id !== img.id || msg.n !== img.parts.length) return null; // out of sequence
-    img.parts.push(Uint8Array.from(atob(msg.d), (c) => c.charCodeAt(0)));
-    if (img.parts.length < msg.of) return null;
-    const png = new Blob(img.parts, { type: 'image/png' });
-    img.parts = [];
-    return png;
   }
 
   sendClipboard() {

@@ -8,6 +8,7 @@
 
 mod actions;
 mod auth;
+mod chunks;
 mod clipboard;
 mod collab;
 mod config;
@@ -526,7 +527,9 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str,
             let dc = chans.input;
             match data {
                 clipboard::ClipData::Text(text) => {
-                    dc.send_string(Some(&json!({ "t": "clip", "text": text }).to_string()));
+                    for msg in chunks::text_messages(&text, room.holder_takes_chunks()) {
+                        dc.send_string(Some(&msg));
+                    }
                 }
                 // Images take a while to send; don't hold up the clipboard thread.
                 clipboard::ClipData::Png(png) => {

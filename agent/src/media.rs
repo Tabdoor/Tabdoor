@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::auth;
+use crate::chunks::Assembly;
 use crate::clipboard::{self, ClipCmd};
 use crate::collab::{Channels, Room};
 use crate::display;
@@ -412,7 +413,7 @@ impl Peer {
             input_dc.connect_on_open(move |dc| {
                 // What this agent understands beyond keys and clicks.
                 dc.send_string(Some(
-                    &json!({ "t": "caps", "text": true, "audio": audio, "view": true, "control": true, "encoder": encoder }).to_string(),
+                    &json!({ "t": "caps", "text": true, "audio": audio, "view": true, "control": true, "cliptext": true, "encoder": encoder }).to_string(),
                 ));
                 // Negotiated by now: no sound until the browser asks.
                 if let Some(gate) = pipeline.upgrade().and_then(|p| p.by_name(&format!("agate-{sid}"))) {
@@ -1184,37 +1185,6 @@ pub fn send_image(dc: &WebRTCDataChannel, png: &[u8]) {
     tracing::info!("sent clipboard image to browser ({} KB)", png.len() / 1024);
 }
 
-/// Reassembles `clipimg` chunks from the browser.
-#[derive(Default)]
-struct ImageAssembly {
-    id: Option<u64>,
-    next: u64,
-    bytes: Vec<u8>,
-}
-
-impl ImageAssembly {
-    /// Add a chunk; returns the whole PNG after the last one.
-    fn add(&mut self, v: &Value) -> Option<Vec<u8>> {
-        use base64::Engine;
-        let (id, n, of) = (v.get("id")?.as_u64()?, v.get("n")?.as_u64()?, v.get("of")?.as_u64()?);
-        if n == 0 {
-            *self = Self { id: Some(id), next: 0, bytes: Vec::new() };
-        }
-        if self.id != Some(id) || n != self.next {
-            *self = Self::default(); // out of sequence: drop it
-            return None;
-        }
-        let chunk = base64::engine::general_purpose::STANDARD.decode(v.get("d")?.as_str()?).ok()?;
-        if self.bytes.len() + chunk.len() > clipboard::MAX_IMAGE_BYTES {
-            *self = Self::default();
-            return None;
-        }
-        self.bytes.extend_from_slice(&chunk);
-        self.next += 1;
-        (self.next == of).then(|| std::mem::take(&mut self.bytes))
-    }
-}
-
 fn create_dc(webrtc: &gst::Element, label: &str, opts: Option<gst::Structure>) -> Result<WebRTCDataChannel> {
     webrtc
         .emit_by_name::<Option<WebRTCDataChannel>>("create-data-channel", &[&label, &opts])
@@ -1274,7 +1244,8 @@ fn wire_data_channel(
     let said_bye = said_bye.clone();
     // Weak: the stream must go when its last peer does.
     let stream = Arc::downgrade(stream);
-    let incoming_image = Mutex::new(ImageAssembly::default());
+    let incoming_image = Mutex::new(Assembly::new(clipboard::MAX_IMAGE_BYTES));
+    let incoming_text = Mutex::new(Assembly::new(clipboard::MAX_CLIP_BYTES));
     // Serializes resizes: a burst of window-resize events must not run
     // screen changes and capture restarts concurrently.
     let resizing = Arc::new(Mutex::new(()));
@@ -1294,7 +1265,13 @@ fn wire_data_channel(
                     pinger.pong(ts, v.get("at").and_then(Value::as_f64));
                 }
             }
-            Some("clipimg" | "clip" | "clip-get") if !gates.clipboard() => {}
+            Some("clipimg" | "clip" | "cliptext" | "clip-get") if !gates.clipboard() => {}
+            // What this browser's page understands.
+            Some("caps") => {
+                if v.get("cliptext").and_then(Value::as_bool) == Some(true) {
+                    links.room.takes_chunks(&sid);
+                }
+            }
             // A browser that just got control (or reconnected) asks for what
             // was copied here in the last `within` ms, which went to whoever
             // had control then, or to nobody.
@@ -1306,7 +1283,7 @@ fn wire_data_channel(
             }
             // Pasting sets the clipboard right before the paste keys: only
             // whoever controls the desktop (or takes control now) may.
-            Some("clipimg" | "clip") if !links.room.claim(&sid) => {}
+            Some("clipimg" | "clip" | "cliptext") if !links.room.claim(&sid) => {}
             Some("control") => {
                 let on = |k: &str| v.get(k).and_then(Value::as_bool) == Some(true);
                 links.room.control(&sid, on("take"), on("release"));
@@ -1327,14 +1304,21 @@ fn wire_data_channel(
                     Err(e) => tracing::warn!("[{sid}] pasted image unreadable: {e:#}"),
                 }
             }
-            Some("clip") => {
-                if let Some(t) = v.get("text").and_then(Value::as_str) {
+            Some(ty @ ("clip" | "cliptext")) => {
+                // Long text arrives in chunks, like images; it's set on the last one.
+                let long = ty == "cliptext";
+                let text = if long {
+                    incoming_text.lock().unwrap().add(&v).and_then(|b| String::from_utf8(b).ok())
+                } else {
+                    v.get("text").and_then(Value::as_str).map(str::to_string)
+                };
+                if let Some(t) = text {
                     // Wait (briefly) until it's in the clipboard: the browser sends
                     // the paste keystroke right after this on the same ordered
                     // channel, and the remote app must find the new text there.
                     let (done, applied) = std::sync::mpsc::channel();
-                    if links.clip.send(ClipCmd::Set(t.to_string(), Some(done))).is_ok() {
-                        let _ = applied.recv_timeout(std::time::Duration::from_millis(500));
+                    if links.clip.send(ClipCmd::Set(t, Some(done))).is_ok() {
+                        let _ = applied.recv_timeout(std::time::Duration::from_millis(if long { 2000 } else { 500 }));
                     }
                 }
             }

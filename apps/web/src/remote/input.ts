@@ -2,6 +2,7 @@
 // the agent. Mouse motion goes on the unreliable "mouse" channel (a stale move
 // is worthless); everything else on the reliable "input" channel.
 
+import { CHUNK, textMessages, toBase64 } from './chunks';
 import type { RemoteCursor } from './cursor';
 import { tr } from './text';
 
@@ -10,6 +11,8 @@ export type Channels = Record<string, RTCDataChannel | undefined>;
 interface Options {
   /** The remote clipboard is newer than the local one (don't overwrite it). */
   remoteClipPending?: () => boolean;
+  /** The agent takes long text in chunks. */
+  textChunks?: () => boolean;
   /** Upload files and put them on the remote clipboard. */
   pasteFiles?: ((files: File[]) => Promise<void>) | null;
   /** Tell the user something. */
@@ -17,7 +20,7 @@ interface Options {
 }
 
 /** What came of sending the local clipboard to the remote. */
-export type ClipSent = 'sent' | 'empty' | 'refused' | 'large' | 'failed';
+export type ClipSent = 'sent' | 'empty' | 'refused' | 'large' | 'old' | 'failed';
 
 export interface Input {
   /** Stop sending input. */
@@ -27,6 +30,8 @@ export interface Input {
    * remote's own menus. Call it from a click: the browser may ask the user.
    */
   sendClipboard(): Promise<ClipSent>;
+  /** The remote clipboard may hold something else than what was sent last. */
+  forgetSent(): void;
 }
 
 /** Start sending input. */
@@ -264,12 +269,23 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
   // Copied files (e.g. in Finder) win; then text over an image when the
   // clipboard has both (as on the agent). If the remote has a newer copy that
   // isn't here yet, the remote pastes that.
-  const MAX_TEXT_BYTES = 1 << 20; // as on the agent
-  const tooLarge = () => {
+  const tooLarge = (why: 'large' | 'old' = 'large') => {
     // Don't press the key: the remote would paste something older.
     if (pasteTimer !== null) clearTimeout(pasteTimer);
     pasteTimer = null;
-    opts.notice?.(tr('clipTooBigThere'));
+    opts.notice?.(tr(why === 'old' ? 'clipAgentOld' : 'clipTooBigThere'));
+  };
+  // All at once, unlike images: the channel keeps the order, so the paste key
+  // and whatever is typed after it find the text there.
+  let lastText = '';
+  const sendText = (text: string): 'sent' | 'large' | 'old' => {
+    const messages = textMessages(text, opts.textChunks?.() ?? false);
+    if (typeof messages === 'string') return messages;
+    const dc = channels.input;
+    if (dc?.readyState !== 'open') return 'sent'; // like all other input then
+    for (const m of messages) dc.send(m);
+    lastText = text;
+    return 'sent';
   };
   const onPaste = async (e: ClipboardEvent) => {
     e.preventDefault();
@@ -278,16 +294,13 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
     const text = files.length ? '' : (e.clipboardData?.getData('text/plain') ?? '');
     const image = files.length || text ? null : [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
     if (!image && !(files.length && pasteFiles)) {
-      if (new Blob([text]).size > MAX_TEXT_BYTES) return tooLarge();
-      try {
-        if (text) send('input', { t: 'clip', text });
-      } catch {
-        return tooLarge(); // over the connection's own message limit
-      }
+      const sent = text ? sendText(text) : 'sent';
+      if (sent !== 'sent') return tooLarge(sent);
       releasePaste();
       return;
     }
     if (image?.type === 'image/png' && image.size > MAX_IMAGE_BYTES) return tooLarge();
+    lastText = '';
     const keyPending = pasteTimer !== null;
     if (pasteTimer !== null) clearTimeout(pasteTimer);
     pasteTimer = null;
@@ -307,20 +320,20 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
 
   // Images go to the agent as PNG in chunks on the ordered input channel,
   // pausing while the channel is backed up so input isn't stuck behind them.
-  const IMAGE_CHUNK = 12 * 1024;
   const MAX_IMAGE_BYTES = 10 << 20;
   let imageId = 0;
   const sendImage = async (blob: Blob) => {
     const png = blob.type === 'image/png' ? blob : await toPng(blob);
     if (png.size > MAX_IMAGE_BYTES) throw new Error(`image too large (${Math.round(png.size / 1024)} KB)`);
     const bytes = new Uint8Array(await png.arrayBuffer());
+    lastText = '';
     const id = ++imageId;
-    const of = Math.ceil(bytes.length / IMAGE_CHUNK);
+    const of = Math.ceil(bytes.length / CHUNK);
     for (let n = 0; n < of; n++) {
       const dc = channels.input;
       if (!dc || dc.readyState !== 'open') throw new Error('channel closed');
       while (dc.bufferedAmount > 1 << 20) await new Promise((r) => setTimeout(r, 10));
-      const chunk = bytes.subarray(n * IMAGE_CHUNK, (n + 1) * IMAGE_CHUNK);
+      const chunk = bytes.subarray(n * CHUNK, (n + 1) * CHUNK);
       dc.send(JSON.stringify({ t: 'clipimg', id, n, of, d: toBase64(chunk) }));
     }
   };
@@ -336,7 +349,9 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
       const perm = await navigator.permissions?.query({ name: 'clipboard-read' as PermissionName });
       if (perm?.state !== 'granted' || remoteClipPending()) return;
       const text = await navigator.clipboard.readText();
-      if (text) send('input', { t: 'clip', text });
+      // Long text that is there already would only hold up what's typed next.
+      // Nothing is said about text that can't go: nobody asked for this.
+      if (text && (text.length < 10_000 || text !== lastText)) sendText(text);
     } catch {
       // unsupported: the paste shortcut still works
     }
@@ -360,17 +375,14 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
     }
     if (!text && !image) return 'empty';
     if (channels.input?.readyState !== 'open') return 'failed';
-    if (text && new Blob([text]).size > MAX_TEXT_BYTES) return 'large';
     try {
-      if (text) send('input', { t: 'clip', text });
-      else {
-        const png = image!.type === 'image/png' ? image! : await toPng(image!);
-        if (png.size > MAX_IMAGE_BYTES) return 'large';
-        await sendImage(png);
-      }
+      if (text) return sendText(text);
+      const png = image!.type === 'image/png' ? image! : await toPng(image!);
+      if (png.size > MAX_IMAGE_BYTES) return 'large';
+      await sendImage(png);
       return 'sent';
     } catch {
-      return text ? 'large' : 'failed'; // text: over the connection's own message limit
+      return 'failed';
     }
   };
 
@@ -580,7 +592,10 @@ export function attachInput(video: HTMLVideoElement, channels: Channels, remoteC
     window.removeEventListener('blur', releaseAll);
     window.removeEventListener('focus', pushClipboard);
   };
-  return { detach, sendClipboard };
+  const forgetSent = () => {
+    lastText = '';
+  };
+  return { detach, sendClipboard, forgetSent };
 }
 
 /** Files copied in a file manager, as opposed to image data (a screenshot or
@@ -607,10 +622,4 @@ async function toPng(blob: Blob): Promise<Blob> {
   return await new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encode failed'))), 'image/png'),
   );
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
 }
