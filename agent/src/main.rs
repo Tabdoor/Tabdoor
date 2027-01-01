@@ -545,7 +545,7 @@ async fn run(mut cfg: Config, cfg_path: PathBuf, opts: MediaOpts, profile: &str,
                 }
                 // The browser says so, and pastes the remote's own clipboard.
                 clipboard::ClipData::TooLarge => {
-                    dc.send_string(Some(&json!({ "t": "clip-big" }).to_string()));
+                    dc.send(&json!({ "t": "clip-big" }).to_string());
                 }
                 clipboard::ClipData::Files(_) => unreachable!("handled above"),
             }
